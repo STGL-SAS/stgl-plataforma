@@ -201,7 +201,7 @@ export function PlatformChrome({ children }: { children: React.ReactNode }) {
 
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-[min(280px,88vw)] flex-col border-r border-[var(--cmd-border)] bg-[var(--cmd-bg)] py-4 transition-transform duration-200 ease-out lg:static lg:z-auto lg:h-screen lg:w-[220px] lg:shrink-0 lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-50 flex w-[min(280px,88vw)] flex-col border-r border-[var(--cmd-border)] bg-[var(--cmd-bg)] py-4 transition-transform duration-200 ease-out lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:w-[220px] lg:shrink-0 lg:translate-x-0 lg:self-start',
           mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
         )}
         aria-label="Navegación principal"
