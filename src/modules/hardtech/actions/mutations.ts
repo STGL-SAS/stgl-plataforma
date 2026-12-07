@@ -1,8 +1,13 @@
 'use server'
 
+import { assertNegocioAccess, assertNegocioCodigoAccess } from '@/lib/auth/access'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getHardtechNegocioId } from '../lib/queries'
 import type { HardtechEstadoVenta, HardtechGastoExtraTipo, HardtechMoneda, HardtechPagoSocioTipo } from '../lib/tipos'
+
+async function requireHardtech() {
+  await assertNegocioCodigoAccess('HARDTECH')
+}
 
 export async function upsertClienteHardtech(input: {
   id?: string
@@ -10,6 +15,7 @@ export async function upsertClienteHardtech(input: {
   contacto?: Record<string, unknown>
   notas?: string | null
 }) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const negocioId = await getHardtechNegocioId()
   const row = {
@@ -35,6 +41,7 @@ export async function deleteClienteHardtech(
   id: string,
   nombre?: string
 ): Promise<DeleteClienteHardtechResult> {
+  await requireHardtech()
   const supabase = createAdminClient()
   const label = nombre?.trim() || 'Este cliente'
 
@@ -178,6 +185,7 @@ async function syncTransaccionVentaHardtech(params: {
 }
 
 export async function upsertVentaHardtech(input: UpsertVentaInput) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const estado = input.estado ?? 'pendiente_compra'
   const row = {
@@ -230,6 +238,7 @@ export async function upsertVentaHardtech(input: UpsertVentaInput) {
 }
 
 export async function deleteVentaHardtech(id: string) {
+  await requireHardtech()
   const supabase = createAdminClient()
 
   const { data: compras } = await supabase
@@ -266,6 +275,7 @@ export async function crearCompraHardtech(input: {
   comprobante?: string | null
   agrupada_con?: string | null
 }) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const { error } = await supabase.from('hardtech_compras').insert({
     venta_id: input.venta_id,
@@ -282,6 +292,7 @@ export async function crearCompraHardtech(input: {
 }
 
 export async function deleteCompraHardtech(id: string) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const { data: compra } = await supabase
     .from('hardtech_compras')
@@ -305,6 +316,7 @@ export async function crearGastoExtraHardtech(input: {
   comprobante?: string | null
   nota?: string | null
 }) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const moneda = input.moneda ?? 'COP'
   const { error } = await supabase.from('hardtech_gastos_extra').insert({
@@ -321,6 +333,7 @@ export async function crearGastoExtraHardtech(input: {
 }
 
 export async function deleteGastoExtraHardtech(id: string) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const { error } = await supabase.from('hardtech_gastos_extra').delete().eq('id', id)
   if (error) throw new Error(error.message)
@@ -342,6 +355,7 @@ export async function upsertMantenimientoHardtech(input: {
   insumos_detalle?: unknown
   domicilio_monto?: number | null
 }) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const row = {
     cliente_id: input.cliente_id,
@@ -374,6 +388,7 @@ export async function upsertMantenimientoHardtech(input: {
 }
 
 export async function deleteMantenimientoHardtech(id: string) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const { error } = await supabase.from('hardtech_mantenimientos').delete().eq('id', id)
   if (error) throw new Error(error.message)
@@ -388,6 +403,7 @@ export async function crearPagoSocioHardtech(input: {
   venta_id?: string | null
   mantenimiento_id?: string | null
 }) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const { error } = await supabase.from('hardtech_pagos_socios').insert({
     socio_id: input.socio_id,
@@ -402,6 +418,7 @@ export async function crearPagoSocioHardtech(input: {
 }
 
 export async function deletePagoSocioHardtech(id: string) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const { error } = await supabase.from('hardtech_pagos_socios').delete().eq('id', id)
   if (error) throw new Error(error.message)
@@ -414,6 +431,7 @@ export async function registrarIngresoDivisas(input: {
   nombre_interno: string
   observaciones?: string
 }) {
+  await requireHardtech()
   const supabase = createAdminClient()
   const negocioId = await getHardtechNegocioId()
   const { data: cuenta } = await supabase
@@ -450,6 +468,7 @@ export async function upsertGastoFijoNegocio(input: {
   notas?: string | null
   pagado_por_socio_id?: string | null
 }) {
+  await assertNegocioAccess(input.negocio_id)
   const supabase = createAdminClient()
   const row = {
     negocio_id: input.negocio_id,
@@ -473,6 +492,14 @@ export async function upsertGastoFijoNegocio(input: {
 
 export async function deleteGastoFijoNegocio(id: string) {
   const supabase = createAdminClient()
+  const { data: existing, error: findError } = await supabase
+    .from('gastos_fijos')
+    .select('negocio_id')
+    .eq('id', id)
+    .maybeSingle()
+  if (findError) throw new Error(findError.message)
+  if (!existing?.negocio_id) throw new Error('Gasto fijo no encontrado.')
+  await assertNegocioAccess(existing.negocio_id as string)
   const { error } = await supabase.from('gastos_fijos').delete().eq('id', id)
   if (error) throw new Error(error.message)
 }
@@ -486,6 +513,7 @@ export async function upsertGastoOcasional(input: {
   comprobante?: string | null
   pagado_por_socio_id?: string | null
 }) {
+  await assertNegocioAccess(input.negocio_id)
   const supabase = createAdminClient()
   const row = {
     negocio_id: input.negocio_id,
@@ -511,6 +539,14 @@ export async function upsertGastoOcasional(input: {
 
 export async function deleteGastoOcasional(id: string) {
   const supabase = createAdminClient()
+  const { data: existing, error: findError } = await supabase
+    .from('gastos_ocasionales')
+    .select('negocio_id')
+    .eq('id', id)
+    .maybeSingle()
+  if (findError) throw new Error(findError.message)
+  if (!existing?.negocio_id) throw new Error('Gasto ocasional no encontrado.')
+  await assertNegocioAccess(existing.negocio_id as string)
   const { error } = await supabase.from('gastos_ocasionales').delete().eq('id', id)
   if (error) throw new Error(error.message)
 }

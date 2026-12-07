@@ -3,20 +3,50 @@
 import Link from 'next/link'
 import type { TareaRow } from '../types'
 import { ESTADO_LABEL, TAREA_ESTADOS, TIPO_LABEL, type TareaEstado } from '../types'
+import {
+  urgenciaCardClass,
+  urgenciaFechaClass,
+  urgenciaLabel,
+  urgenciaTarea,
+} from '../lib/urgencia'
 
 function Card({ tarea }: { tarea: TareaRow }) {
+  const urgencia = urgenciaTarea(tarea)
+  const badge = urgenciaLabel(urgencia, tarea.estado)
+  const negocioLabel = tarea.negocios?.codigo ?? tarea.negocios?.nombre ?? null
+
   return (
     <Link
       href={`/tareas/${tarea.id}`}
-      className="block rounded-md border border-[var(--cmd-border)] bg-[var(--cmd-bg)] p-3 transition-colors hover:border-[var(--cmd-text-dim)]"
+      className={`block rounded-md border p-3 transition-colors ${urgenciaCardClass(urgencia)}`}
     >
+      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+        {negocioLabel && (
+          <span className="rounded bg-white/8 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--cmd-text-muted)]">
+            {negocioLabel}
+          </span>
+        )}
+        {badge && (
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+              urgencia === 'vencida'
+                ? 'bg-red-500/20 text-red-300'
+                : 'bg-orange-500/20 text-orange-300'
+            }`}
+          >
+            {badge}
+          </span>
+        )}
+      </div>
       <p className="font-medium text-[var(--cmd-text)]">{tarea.titulo}</p>
       <p className="mt-1 text-xs text-[var(--cmd-text-muted)]">
         {TIPO_LABEL[tarea.tipo]}
         {tarea.socios?.nombre ? ` · ${tarea.socios.nombre}` : ' · Sin responsable'}
       </p>
       {tarea.fecha_limite && (
-        <p className="mt-1 text-xs text-[var(--cmd-text-dim)]">Límite: {tarea.fecha_limite}</p>
+        <p className={`mt-1 text-xs ${urgenciaFechaClass(urgencia)}`}>
+          Límite: {tarea.fecha_limite}
+        </p>
       )}
     </Link>
   )

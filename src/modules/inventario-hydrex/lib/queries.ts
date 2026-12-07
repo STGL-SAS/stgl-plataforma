@@ -1,5 +1,6 @@
 'use server'
 
+import { assertNegocioCodigoAccess } from '@/lib/auth/access'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type {
   Canal,
@@ -14,6 +15,7 @@ import type {
 } from './tipos'
 
 export async function getHydrexNegocioId(): Promise<string> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('negocios')
@@ -25,6 +27,7 @@ export async function getHydrexNegocioId(): Promise<string> {
 }
 
 export async function getTiposInsumo(activoOnly = false): Promise<HydrexTipoInsumo[]> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   let q = supabase.from('hydrex_tipos_insumo').select('*').order('orden')
   if (activoOnly) q = q.eq('activo', true)
@@ -34,6 +37,7 @@ export async function getTiposInsumo(activoOnly = false): Promise<HydrexTipoInsu
 }
 
 export async function getInsumos(activoOnly = false): Promise<HydrexInsumo[]> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   let q = supabase
     .from('hydrex_insumos')
@@ -60,6 +64,7 @@ export async function getInsumos(activoOnly = false): Promise<HydrexInsumo[]> {
 }
 
 export async function getProductosConCosto(activoOnly = false): Promise<HydrexProducto[]> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   let q = supabase
     .from('hydrex_productos_costo')
@@ -124,6 +129,7 @@ export async function obtenerCostoProductoFifo(
   productoId: string,
   cantidad: number
 ): Promise<{ costo: number | null; incompleto: boolean }> {
+  await assertNegocioCodigoAccess('HYDREX')
   if (!productoId || cantidad <= 0) {
     return { costo: null, incompleto: true }
   }
@@ -142,6 +148,7 @@ export async function obtenerCostoProductoFifo(
 }
 
 export async function getUnidadesEquivalentesPorProducto(): Promise<Record<string, number>> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('hydrex_productos_unidades_equivalentes')
@@ -153,6 +160,7 @@ export async function getUnidadesEquivalentesPorProducto(): Promise<Record<strin
 }
 
 export async function getProductoReceta(): Promise<Record<string, HydrexProductoRecetaLinea[]>> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('hydrex_producto_receta')
@@ -231,6 +239,7 @@ export async function getProductoReceta(): Promise<Record<string, HydrexProducto
 }
 
 export async function getProductosFull(): Promise<HydrexProducto[]> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase.from('hydrex_productos').select('*').order('nombre')
   if (error) throw new Error(error.message)
@@ -238,6 +247,7 @@ export async function getProductosFull(): Promise<HydrexProducto[]> {
 }
 
 export async function getPreciosProducto(productoId: string): Promise<PrecioRow[]> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('hydrex_precios')
@@ -295,6 +305,7 @@ export async function getEnvioTarifas(activoOnly = true) {
 
 
 export async function getStockActual(): Promise<HydrexStockRow[]> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('hydrex_stock_actual')
@@ -314,6 +325,7 @@ export async function getStockActual(): Promise<HydrexStockRow[]> {
 }
 
 export async function getStockProductos(): Promise<HydrexStockProducto[]> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('hydrex_stock_productos')
@@ -329,6 +341,7 @@ export async function getStockProductos(): Promise<HydrexStockProducto[]> {
 }
 
 export async function getMovimientosInventario(limit = 50) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('hydrex_inventario_movimientos')
@@ -393,6 +406,7 @@ export async function getProveedoresHydrex() {
 }
 
 export async function getComprasHydrex() {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('hydrex_compras')
@@ -404,6 +418,7 @@ export async function getComprasHydrex() {
 }
 
 export async function getVentasCliente(clienteId: string) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('hydrex_ventas_detalle')
@@ -425,6 +440,7 @@ export interface HydrexCatalogForVenta {
 }
 
 export async function getHydrexCatalogForVenta(): Promise<HydrexCatalogForVenta> {
+  await assertNegocioCodigoAccess('HYDREX')
   const [productos, componentes, envioTarifas, clientes, recetaMap, stockProductos] =
     await Promise.all([
       getProductosConCosto(true),

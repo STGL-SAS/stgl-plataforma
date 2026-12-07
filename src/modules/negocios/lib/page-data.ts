@@ -1,8 +1,8 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { allowedNegocioIdsOrThrow, requireSessionAccess } from '@/lib/auth/access'
 import { isMsGraphConnected } from '@/lib/msgraph'
-import { canManageOneDriveUi } from '@/modules/documentos/lib/auth-gate'
 import type { NegocioOption } from '@/modules/documentos/lib/tipos'
 import { getNegociosTareas, getSociosTareas } from '@/modules/tareas/lib/actions'
 import type { NegocioOption as TareaNegocioOption, SocioOption } from '@/modules/tareas/types'
@@ -41,41 +41,65 @@ export async function getDocumentosContext(): Promise<{
   documentosCanImport: boolean
   categoriasDocumentos: string[]
 }> {
-  let documentosConnected = false
-  try {
-    documentosConnected = await isMsGraphConnected()
-  } catch {
-    documentosConnected = false
+  const access = await requireSessionAccess()
+  const scope = allowedNegocioIdsOrThrow(access)
+  const documentosCanImport = access.isSuperadmin
+
+  const supabase = createAdminClient()
+  let negQuery = supabase
+    .from('negocios')
+    .select('id, codigo, nombre, onedrive_root_folder_id')
+    .order('codigo')
+  if (scope !== 'all') negQuery = negQuery.in('id', scope)
+
+  let catQuery = supabase.from('documentos').select('categoria').limit(80)
+  if (scope !== 'all') catQuery = catQuery.in('negocio_id', scope)
+
+  const [graphResult, negResult, catResult] = await Promise.all([
+    isMsGraphConnected().catch(() => false),
+    negQuery,
+    catQuery,
+  ])
+
+  const negociosDocumentos: NegocioOption[] = (negResult.data ?? []).map((n) => ({
+    id: n.id as string,
+    codigo: n.codigo as string,
+    nombre: n.nombre as string,
+    onedrive_root_folder_id: (n.onedrive_root_folder_id as string | null) ?? null,
+  }))
+
+  const cats = [
+    ...new Set((catResult.data ?? []).map((r) => r.categoria as string).filter(Boolean)),
+  ].sort()
+  const categoriasDocumentos =
+    cats.length > 0 ? cats : ['general', 'STGL / general']
+
+  return {
+    negociosDocumentos,
+    documentosConnected: Boolean(graphResult),
+    documentosCanImport,
+    categoriasDocumentos,
   }
+}
 
-  const documentosCanImport = await canManageOneDriveUi()
-  let negociosDocumentos: NegocioOption[] = []
-  let categoriasDocumentos: string[] = ['general', 'STGL / general']
-
+/** Solo lo necesario para formularios de tareas (sin Graph/documentos). */
+export async function getNegocioTareasContext(slug: string): Promise<{
+  negocio: NegocioRecord
+  negociosTareas: TareaNegocioOption[]
+  sociosTareas: SocioOption[]
+} | null> {
+  const negocio = await getNegocioBySlug(slug)
+  if (!negocio) return null
   try {
-    const supabase = createAdminClient()
-    const [{ data: negD }, { data: catRows }] = await Promise.all([
-      supabase
-        .from('negocios')
-        .select('id, codigo, nombre, onedrive_root_folder_id')
-        .order('codigo'),
-      supabase.from('documentos').select('categoria').limit(200),
-    ])
-    negociosDocumentos = (negD ?? []).map((n) => ({
-      id: n.id as string,
-      codigo: n.codigo as string,
-      nombre: n.nombre as string,
-      onedrive_root_folder_id: (n.onedrive_root_folder_id as string | null) ?? null,
-    }))
-    const cats = [
-      ...new Set((catRows ?? []).map((r) => r.categoria as string).filter(Boolean)),
-    ].sort()
-    if (cats.length > 0) categoriasDocumentos = cats
+    const [neg, soc] = await Promise.all([getNegociosTareas(), getSociosTareas()])
+    return {
+      negocio,
+      negociosTareas: neg as TareaNegocioOption[],
+      sociosTareas: soc as SocioOption[],
+    }
   } catch {
-    // Migraciones pendientes
+    return { negocio, negociosTareas: [], sociosTareas: [] }
   }
-
-  return { negociosDocumentos, documentosConnected, documentosCanImport, categoriasDocumentos }
 }
 
 export async function getNegocioPageContext(slug: string): Promise<NegocioPageContext | null> {

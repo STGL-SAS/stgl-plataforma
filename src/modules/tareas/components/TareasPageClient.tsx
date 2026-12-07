@@ -17,6 +17,8 @@ interface Props {
   lockedNegocioId?: string
   /** Por defecto muestra solo pendiente/en curso/esperando cuando está bloqueado. */
   defaultSoloAbiertas?: boolean
+  /** Prefetch SSR para evitar waterfall al montar. */
+  initialTareas?: TareaRow[]
 }
 
 const ESTADOS_ABIERTAS = ['pendiente', 'en_curso', 'esperando'] as const
@@ -27,6 +29,7 @@ export function TareasPageClient({
   initialNegocioId = '',
   lockedNegocioId,
   defaultSoloAbiertas = false,
+  initialTareas,
 }: Props) {
   const [negocioId, setNegocioId] = useState(lockedNegocioId ?? initialNegocioId)
   const [soloAbiertas, setSoloAbiertas] = useState(defaultSoloAbiertas)
@@ -34,7 +37,7 @@ export function TareasPageClient({
   const [showForm, setShowForm] = useState(false)
   const [banner, setBanner] = useState<string | null>(null)
   const effectiveNegocioId = lockedNegocioId ?? negocioId
-  const { tareas, loading, error, reload } = useTareas(effectiveNegocioId)
+  const { tareas, loading, error, reload } = useTareas(effectiveNegocioId, initialTareas)
 
   const tareasVisibles = soloAbiertas
     ? tareas.filter((t) => ESTADOS_ABIERTAS.includes(t.estado as (typeof ESTADOS_ABIERTAS)[number]))

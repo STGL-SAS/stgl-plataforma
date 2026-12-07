@@ -1,6 +1,11 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  allowedNegocioIdsOrThrow,
+  assertNegocioAccess,
+  requireSessionAccess,
+} from '@/lib/auth/access'
 import type {
   AporteSocio,
   AporteSocioInput,
@@ -28,13 +33,17 @@ function mapAporte(
 }
 
 export async function getAportesSocio(socio_id: string): Promise<AporteSocio[]> {
+  const access = await requireSessionAccess()
+  const scope = allowedNegocioIdsOrThrow(access)
   const supabase = createAdminClient()
-  const { data, error } = await supabase
+  let query = supabase
     .from('aportes_socios')
     .select('*, negocios(codigo, nombre), transacciones(monto, fecha, observaciones)')
     .eq('socio_id', socio_id)
     .order('created_at', { ascending: false })
+  if (scope !== 'all') query = query.in('negocio_id', scope)
 
+  const { data, error } = await query
   if (error) throw new Error(error.message)
 
   return (data ?? []).map((row) =>
@@ -80,6 +89,7 @@ export async function getEstadoCuentaSocio(
 export async function createAporteSocio(
   input: AporteSocioInput
 ): Promise<AporteSocio> {
+  await assertNegocioAccess(input.negocio_id)
   const supabase = createAdminClient()
 
   const { data: transaccion, error: txError } = await supabase

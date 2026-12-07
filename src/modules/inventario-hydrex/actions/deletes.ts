@@ -1,5 +1,6 @@
 'use server'
 
+import { assertNegocioCodigoAccess } from '@/lib/auth/access'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 export type DeleteAction = 'deleted' | 'deactivated' | 'blocked'
@@ -20,6 +21,7 @@ async function countEq(table: string, column: string, value: string): Promise<nu
 }
 
 export async function deleteTipoInsumo(id: string, nombre: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const insumos = await countEq('hydrex_insumos', 'tipo_insumo_id', id)
   if (insumos > 0) {
@@ -36,6 +38,7 @@ export async function deleteTipoInsumo(id: string, nombre: string): Promise<Dele
 }
 
 export async function deleteInsumo(id: string, nombre: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const [compras, movimientos] = await Promise.all([
     countEq('hydrex_compras', 'insumo_id', id),
@@ -55,6 +58,7 @@ export async function deleteInsumo(id: string, nombre: string): Promise<DeleteRe
 }
 
 export async function deleteProducto(id: string, nombre: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const ventas = await countEq('hydrex_ventas_detalle', 'producto_id', id)
   if (ventas > 0) {
@@ -71,6 +75,7 @@ export async function deleteProducto(id: string, nombre: string): Promise<Delete
 }
 
 export async function deletePrecio(id: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { error } = await supabase.from('hydrex_precios').delete().eq('id', id)
   if (error) throw new Error(error.message)
@@ -78,6 +83,7 @@ export async function deletePrecio(id: string): Promise<DeleteResult> {
 }
 
 export async function deleteComponente(id: string, nombre: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { error } = await supabase.from('hydrex_componentes_costo').delete().eq('id', id)
   if (error) throw new Error(error.message)
@@ -85,6 +91,7 @@ export async function deleteComponente(id: string, nombre: string): Promise<Dele
 }
 
 export async function deleteEnvioTarifa(id: string, nombre: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { error } = await supabase.from('hydrex_envio_tarifas').update({ activo: false }).eq('id', id)
   if (error) throw new Error(error.message)
@@ -92,6 +99,7 @@ export async function deleteEnvioTarifa(id: string, nombre: string): Promise<Del
 }
 
 export async function deleteProveedor(id: string, nombre: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const compras = await countEq('hydrex_compras', 'proveedor_id', id)
   if (compras > 0) {
     return {
@@ -106,6 +114,7 @@ export async function deleteProveedor(id: string, nombre: string): Promise<Delet
 }
 
 export async function deleteCompra(id: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { error } = await supabase.from('hydrex_compras').delete().eq('id', id)
   if (error) throw new Error(error.message)
@@ -116,6 +125,7 @@ export async function deleteCompra(id: string): Promise<DeleteResult> {
 }
 
 export async function deleteGastoFijo(id: string, concepto: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { error } = await supabase.from('gastos_fijos').delete().eq('id', id)
   if (error) throw new Error(error.message)
@@ -123,6 +133,7 @@ export async function deleteGastoFijo(id: string, concepto: string): Promise<Del
 }
 
 export async function deleteCliente(id: string, nombre: string): Promise<DeleteResult> {
+  await assertNegocioCodigoAccess('HYDREX')
   const ventas = await countEq('hydrex_ventas_detalle', 'cliente_id', id)
   if (ventas > 0) {
     return {

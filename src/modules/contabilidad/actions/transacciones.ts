@@ -1,6 +1,11 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  allowedNegocioIdsOrThrow,
+  assertNegocioAccess,
+  requireSessionAccess,
+} from '@/lib/auth/access'
 import type {
   CuentaBancaria,
   Negocio,
@@ -32,17 +37,19 @@ function mapTransaccion(row: Record<string, unknown>): Transaccion {
 }
 
 export async function getNegocios(): Promise<Negocio[]> {
+  const access = await requireSessionAccess()
+  const scope = allowedNegocioIdsOrThrow(access)
   const supabase = createAdminClient()
-  const { data, error } = await supabase
-    .from('negocios')
-    .select('id, codigo, nombre')
-    .order('codigo')
+  let query = supabase.from('negocios').select('id, codigo, nombre').order('codigo')
+  if (scope !== 'all') query = query.in('id', scope)
 
+  const { data, error } = await query
   if (error) throw new Error(error.message)
   return data ?? []
 }
 
 export async function getCuentasBancarias(): Promise<CuentaBancaria[]> {
+  await requireSessionAccess()
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('cuentas_bancarias')
@@ -54,6 +61,7 @@ export async function getCuentasBancarias(): Promise<CuentaBancaria[]> {
 }
 
 export async function getSocios(): Promise<Socio[]> {
+  await requireSessionAccess()
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('socios')
@@ -65,13 +73,17 @@ export async function getSocios(): Promise<Socio[]> {
 }
 
 export async function getCategoriasSugeridas(): Promise<string[]> {
+  const access = await requireSessionAccess()
+  const scope = allowedNegocioIdsOrThrow(access)
   const supabase = createAdminClient()
-  const { data, error } = await supabase
+  let query = supabase
     .from('transacciones')
     .select('categoria')
     .not('categoria', 'is', null)
     .order('categoria')
+  if (scope !== 'all') query = query.in('negocio_id', scope)
 
+  const { data, error } = await query
   if (error) throw new Error(error.message)
 
   const unicas = [...new Set((data ?? []).map((r) => r.categoria as string))]
@@ -81,6 +93,8 @@ export async function getCategoriasSugeridas(): Promise<string[]> {
 export async function getTransacciones(
   filtros: TransaccionFiltros = {}
 ): Promise<Transaccion[]> {
+  const access = await requireSessionAccess()
+  const scope = allowedNegocioIdsOrThrow(access)
   const supabase = createAdminClient()
   let query = supabase
     .from('transacciones')
@@ -89,7 +103,12 @@ export async function getTransacciones(
     .order('created_at', { ascending: false })
 
   if (filtros.estado) query = query.eq('estado', filtros.estado)
-  if (filtros.negocio_id) query = query.eq('negocio_id', filtros.negocio_id)
+  if (filtros.negocio_id) {
+    await assertNegocioAccess(filtros.negocio_id)
+    query = query.eq('negocio_id', filtros.negocio_id)
+  } else if (scope !== 'all') {
+    query = query.in('negocio_id', scope)
+  }
   if (filtros.categoria) query = query.eq('categoria', filtros.categoria)
   if (filtros.fecha_desde) query = query.gte('fecha', filtros.fecha_desde)
   if (filtros.fecha_hasta) query = query.lte('fecha', filtros.fecha_hasta)
@@ -100,14 +119,18 @@ export async function getTransacciones(
 }
 
 export async function getBoldPendientes(): Promise<Transaccion[]> {
+  const access = await requireSessionAccess()
+  const scope = allowedNegocioIdsOrThrow(access)
   const supabase = createAdminClient()
-  const { data, error } = await supabase
+  let query = supabase
     .from('transacciones')
     .select('*, negocios(codigo, nombre)')
     .eq('origen', 'bold')
     .eq('estado', 'pendiente_revision')
     .order('fecha', { ascending: true })
+  if (scope !== 'all') query = query.in('negocio_id', scope)
 
+  const { data, error } = await query
   if (error) throw new Error(error.message)
   return (data ?? []).map(mapTransaccion)
 }
@@ -115,6 +138,7 @@ export async function getBoldPendientes(): Promise<Transaccion[]> {
 export async function createTransaccionManual(
   input: TransaccionManualInput
 ): Promise<Transaccion> {
+  await assertNegocioAccess(input.negocio_id)
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('transacciones')
@@ -144,6 +168,16 @@ export async function clasificarTransaccionBold(
   observaciones?: string
 ): Promise<Transaccion> {
   const supabase = createAdminClient()
+  const { data: existing, error: findError } = await supabase
+    .from('transacciones')
+    .select('negocio_id')
+    .eq('id', id)
+    .eq('origen', 'bold')
+    .maybeSingle()
+  if (findError) throw new Error(findError.message)
+  if (!existing?.negocio_id) throw new Error('Transacción no encontrada.')
+  await assertNegocioAccess(existing.negocio_id as string)
+
   const { data, error } = await supabase
     .from('transacciones')
     .update({

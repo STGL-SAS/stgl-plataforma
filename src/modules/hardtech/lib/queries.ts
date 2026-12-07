@@ -1,5 +1,6 @@
 'use server'
 
+import { assertNegocioAccess, assertNegocioCodigoAccess } from '@/lib/auth/access'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { calcularGananciaMantenimiento, calcularGananciaVenta } from '../motor-calculo'
 import type {
@@ -13,6 +14,7 @@ import type {
 } from './tipos'
 
 export async function getHardtechNegocioId(): Promise<string> {
+  await assertNegocioCodigoAccess('HARDTECH')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('negocios')
@@ -278,6 +280,7 @@ export async function getUtilidadHardtechCalculada(): Promise<number> {
 }
 
 export async function getGastosFijosNegocio(negocioId: string) {
+  await assertNegocioAccess(negocioId)
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('gastos_fijos')
@@ -307,6 +310,7 @@ export async function getGastosFijosNegocio(negocioId: string) {
 }
 
 export async function getGastosOcasionalesNegocio(negocioId: string) {
+  await assertNegocioAccess(negocioId)
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('gastos_ocasionales')
@@ -342,6 +346,7 @@ export async function getGastosOcasionalesHardtech() {
 }
 
 export async function getComprasParaAgrupar(excluirVentaId?: string) {
+  await assertNegocioCodigoAccess('HARDTECH')
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('hardtech_compras')

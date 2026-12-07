@@ -159,69 +159,259 @@ export async function deleteParticipacion(negocio_id: string, socio_id: string) 
   if (error) throw new Error(error.message)
 }
 
-export type UsuarioRolRow = {
-  user_id: string
+export type AccesoUsuarioRow = {
+  email: string
+  /** activo = ya tiene cuenta Auth; pendiente = solo allowlist */
+  estado: 'activo' | 'pendiente'
+  user_id: string | null
+  rol: 'superadmin' | 'usuario_normal'
+  socio_id: string | null
+  socio_nombre: string | null
+  negocio_ids: string[]
+}
+
+/** @deprecated usar AccesoUsuarioRow / getAccesoUsuarios */
+export type UsuarioRolRow = AccesoUsuarioRow & { user_id: string }
+/** @deprecated usar AccesoUsuarioRow / getAccesoUsuarios */
+export type CorreoAutorizadoRow = {
   email: string
   rol: 'superadmin' | 'usuario_normal'
   socio_id: string | null
   socio_nombre: string | null
+  negocios_codigos: string[]
 }
 
-export async function getUsuariosRoles(): Promise<UsuarioRolRow[]> {
+export async function getAccesoUsuarios(): Promise<AccesoUsuarioRow[]> {
+  await assertConfigSuperadmin()
   const admin = createAdminClient()
-  const { data: roles, error } = await admin
-    .from('usuarios_roles')
-    .select('user_id, rol, socio_id, socios(nombre)')
-  if (error) throw new Error(error.message)
 
-  const { data: authData, error: authError } = await admin.auth.admin.listUsers({
-    perPage: 200,
-  })
+  const [
+    { data: allow, error: allowError },
+    { data: authData, error: authError },
+    { data: negocios, error: negError },
+    { data: roles, error: rolesError },
+  ] = await Promise.all([
+    admin
+      .from('correos_autorizados')
+      .select('email, rol, socio_id, negocios_codigos, socios(nombre)')
+      .order('email'),
+    admin.auth.admin.listUsers({ perPage: 200 }),
+    admin.from('negocios').select('id, codigo'),
+    admin.from('usuarios_roles').select('user_id, rol, socio_id, negocios_permitidos'),
+  ])
+
+  if (allowError) throw new Error(allowError.message)
   if (authError) throw new Error(authError.message)
+  if (negError) throw new Error(negError.message)
+  if (rolesError) throw new Error(rolesError.message)
 
-  const byId = new Map(
-    (roles ?? []).map((r) => {
-      const socios = r.socios as { nombre: string } | { nombre: string }[] | null
-      const soc = Array.isArray(socios) ? socios[0] : socios
-      return [
-        r.user_id as string,
-        {
-          rol: r.rol as 'superadmin' | 'usuario_normal',
-          socio_id: (r.socio_id as string | null) ?? null,
-          socio_nombre: soc?.nombre ?? null,
-        },
-      ]
-    })
+  const codigoToId = new Map(
+    (negocios ?? []).map((n) => [(n.codigo as string).toUpperCase(), n.id as string])
   )
 
-  return (authData.users ?? []).map((u) => {
-    const meta = byId.get(u.id)
+  const authByEmail = new Map(
+    (authData.users ?? [])
+      .filter((u) => u.email)
+      .map((u) => [u.email!.toLowerCase(), u.id])
+  )
+  const roleByUserId = new Map(
+    (roles ?? []).map((r) => [
+      r.user_id as string,
+      {
+        rol: r.rol as 'superadmin' | 'usuario_normal',
+        socio_id: (r.socio_id as string | null) ?? null,
+        negocio_ids: (r.negocios_permitidos as string[] | null) ?? [],
+      },
+    ])
+  )
+
+  const fromAllowlist = (allow ?? []).map((r) => {
+    const email = (r.email as string).trim().toLowerCase()
+    const userId = authByEmail.get(email) ?? null
+    const socios = r.socios as { nombre: string } | { nombre: string }[] | null
+    const soc = Array.isArray(socios) ? socios[0] : socios
+    const codigos = ((r.negocios_codigos as string[] | null) ?? []).map((c) => c.toUpperCase())
+    const roleRow = userId ? roleByUserId.get(userId) : undefined
+
+    // Prefer allowlist as source of truth; fallback to usuarios_roles ids
+    let negocio_ids = codigos
+      .map((c) => codigoToId.get(c))
+      .filter((id): id is string => Boolean(id))
+    if (negocio_ids.length === 0 && roleRow?.negocio_ids.length) {
+      negocio_ids = roleRow.negocio_ids
+    }
+
     return {
-      user_id: u.id,
-      email: u.email ?? '(sin email)',
-      rol: meta?.rol ?? 'usuario_normal',
-      socio_id: meta?.socio_id ?? null,
-      socio_nombre: meta?.socio_nombre ?? null,
+      email,
+      estado: (userId ? 'activo' : 'pendiente') as 'activo' | 'pendiente',
+      user_id: userId,
+      rol: (r.rol as 'superadmin' | 'usuario_normal') ?? roleRow?.rol ?? 'usuario_normal',
+      socio_id: (r.socio_id as string | null) ?? roleRow?.socio_id ?? null,
+      socio_nombre: soc?.nombre ?? null,
+      negocio_ids,
     }
   })
+
+  // Auth users not in allowlist (edge): show as activo so se puedan autorizar/quitar
+  const allowEmails = new Set(fromAllowlist.map((r) => r.email))
+  const orphans = (authData.users ?? [])
+    .filter((u) => u.email && !allowEmails.has(u.email.toLowerCase()))
+    .map((u) => {
+      const email = u.email!.toLowerCase()
+      const roleRow = roleByUserId.get(u.id)
+      return {
+        email,
+        estado: 'activo' as const,
+        user_id: u.id,
+        rol: roleRow?.rol ?? ('usuario_normal' as const),
+        socio_id: roleRow?.socio_id ?? null,
+        socio_nombre: null as string | null,
+        negocio_ids: roleRow?.negocio_ids ?? [],
+      }
+    })
+
+  return [...fromAllowlist, ...orphans].sort((a, b) => a.email.localeCompare(b.email))
 }
 
+export async function saveAccesoUsuario(input: {
+  email: string
+  user_id: string | null
+  rol: 'superadmin' | 'usuario_normal'
+  socio_id: string | null
+  negocio_ids: string[]
+}) {
+  await assertConfigSuperadmin()
+  const email = input.email.replace(/\s+/g, '').trim().toLowerCase()
+  if (!email.includes('@')) throw new Error('Correo inválido')
+
+  const admin = createAdminClient()
+  let negocios_codigos: string[] = []
+  if (input.rol !== 'superadmin' && input.negocio_ids.length > 0) {
+    const { data: negocios, error } = await admin
+      .from('negocios')
+      .select('codigo')
+      .in('id', input.negocio_ids)
+    if (error) throw new Error(error.message)
+    negocios_codigos = (negocios ?? []).map((n) => String(n.codigo).toUpperCase())
+  }
+
+  const { error: allowError } = await admin.from('correos_autorizados').upsert(
+    {
+      email,
+      rol: input.rol,
+      socio_id: input.socio_id || null,
+      negocios_codigos: input.rol === 'superadmin' ? [] : negocios_codigos,
+    },
+    { onConflict: 'email' }
+  )
+  if (allowError) throw new Error(allowError.message)
+
+  if (input.user_id) {
+    const { error } = await admin.from('usuarios_roles').upsert(
+      {
+        user_id: input.user_id,
+        rol: input.rol,
+        socio_id: input.socio_id || null,
+        negocios_permitidos: input.rol === 'superadmin' ? null : input.negocio_ids,
+      },
+      { onConflict: 'user_id' }
+    )
+    if (error) throw new Error(error.message)
+
+    if (input.socio_id) {
+      await admin.from('socios').update({ user_id: input.user_id }).eq('id', input.socio_id)
+    }
+  }
+}
+
+export async function deleteAccesoUsuario(input: {
+  email: string
+  user_id: string | null
+}) {
+  await assertConfigSuperadmin()
+  const email = input.email.replace(/\s+/g, '').trim().toLowerCase()
+  const admin = createAdminClient()
+
+  const { error } = await admin.from('correos_autorizados').delete().eq('email', email)
+  if (error) throw new Error(error.message)
+
+  if (input.user_id) {
+    await admin.from('usuarios_roles').delete().eq('user_id', input.user_id)
+  }
+}
+
+/** @deprecated */
+export async function getUsuariosRoles(): Promise<UsuarioRolRow[]> {
+  const rows = await getAccesoUsuarios()
+  return rows
+    .filter((r): r is AccesoUsuarioRow & { user_id: string } => Boolean(r.user_id))
+    .map((r) => ({ ...r, user_id: r.user_id! }))
+}
+
+/** @deprecated */
 export async function saveUsuarioRol(input: {
   user_id: string
   rol: 'superadmin' | 'usuario_normal'
   socio_id: string | null
+  negocio_ids: string[]
 }) {
-  await assertConfigSuperadmin()
-  const supabase = createAdminClient()
-  const { error } = await supabase.from('usuarios_roles').upsert(
-    {
-      user_id: input.user_id,
-      rol: input.rol,
-      socio_id: input.socio_id || null,
-    },
-    { onConflict: 'user_id' }
+  const admin = createAdminClient()
+  const { data } = await admin.auth.admin.getUserById(input.user_id)
+  await saveAccesoUsuario({
+    email: data.user?.email ?? '',
+    user_id: input.user_id,
+    rol: input.rol,
+    socio_id: input.socio_id,
+    negocio_ids: input.negocio_ids,
+  })
+}
+
+/** @deprecated */
+export async function getCorreosAutorizados(): Promise<CorreoAutorizadoRow[]> {
+  const admin = createAdminClient()
+  const { data: negocios } = await admin.from('negocios').select('id, codigo')
+  const idToCodigo = new Map(
+    (negocios ?? []).map((n) => [n.id as string, (n.codigo as string).toUpperCase()])
   )
-  if (error) throw new Error(error.message)
+  const rows = await getAccesoUsuarios()
+  return rows.map((r) => ({
+    email: r.email,
+    rol: r.rol,
+    socio_id: r.socio_id,
+    socio_nombre: r.socio_nombre,
+    negocios_codigos: r.negocio_ids
+      .map((id) => idToCodigo.get(id))
+      .filter((c): c is string => Boolean(c)),
+  }))
+}
+
+/** @deprecated */
+export async function saveCorreoAutorizado(input: {
+  email: string
+  rol: 'superadmin' | 'usuario_normal'
+  socio_id: string | null
+  negocios_codigos: string[]
+}) {
+  const admin = createAdminClient()
+  const { data: negocios } = await admin
+    .from('negocios')
+    .select('id, codigo')
+    .in(
+      'codigo',
+      input.negocios_codigos.map((c) => c.toUpperCase())
+    )
+  await saveAccesoUsuario({
+    email: input.email,
+    user_id: null,
+    rol: input.rol,
+    socio_id: input.socio_id,
+    negocio_ids: (negocios ?? []).map((n) => n.id as string),
+  })
+}
+
+/** @deprecated */
+export async function deleteCorreoAutorizado(email: string) {
+  await deleteAccesoUsuario({ email, user_id: null })
 }
 
 export async function getSociosYNegocios() {

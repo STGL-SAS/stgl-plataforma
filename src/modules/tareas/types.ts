@@ -50,6 +50,8 @@ export type TareaHistorialRow = {
   documento_id: string | null
   created_by: string | null
   created_at: string
+  /** Nombre legible del autor (socio o correo), resuelto en el servidor. */
+  actor_nombre?: string | null
   documentos?: { id: string; nombre: string; onedrive_web_url: string | null } | null
 }
 

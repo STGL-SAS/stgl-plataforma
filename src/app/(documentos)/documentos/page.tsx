@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { allowedNegocioIdsOrThrow, requireSessionAccess } from '@/lib/auth/access'
 import { isMsGraphConnected } from '@/lib/msgraph'
 import { DocumentosExplorer } from '@/modules/documentos/components/DocumentosExplorer'
 import { canManageOneDriveUi } from '@/modules/documentos/lib/auth-gate'
@@ -12,6 +13,8 @@ export default async function DocumentosPage({
   searchParams: Promise<{ error?: string; conectado?: string }>
 }) {
   const sp = await searchParams
+  const access = await requireSessionAccess()
+  const scope = allowedNegocioIdsOrThrow(access)
 
   let connected = false
   try {
@@ -27,13 +30,16 @@ export default async function DocumentosPage({
 
   try {
     const supabase = createAdminClient()
-    const [{ data: neg }, { data: catRows }] = await Promise.all([
-      supabase
-        .from('negocios')
-        .select('id, codigo, nombre, onedrive_root_folder_id')
-        .order('codigo'),
-      supabase.from('documentos').select('categoria').limit(200),
-    ])
+    let negQuery = supabase
+      .from('negocios')
+      .select('id, codigo, nombre, onedrive_root_folder_id')
+      .order('codigo')
+    if (scope !== 'all') negQuery = negQuery.in('id', scope)
+
+    let catQuery = supabase.from('documentos').select('categoria').limit(200)
+    if (scope !== 'all') catQuery = catQuery.in('negocio_id', scope)
+
+    const [{ data: neg }, { data: catRows }] = await Promise.all([negQuery, catQuery])
     negocios = (neg ?? []).map((n) => ({
       id: n.id as string,
       codigo: n.codigo as string,

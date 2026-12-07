@@ -3,22 +3,34 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
+import { Expand, Paperclip } from 'lucide-react'
 import { DeleteIconButton } from '@/components/ui/IconAction'
+import { SimpleModal } from '@/components/ui/SimpleModal'
 import { deleteTarea, updateTareaCampos } from '../lib/actions'
 import { useTareaHistorial } from '../hooks/useTareaHistorial'
-import type { NegocioOption, SocioOption, TareaEstado, TareaRow, TareaTipo } from '../types'
+import type {
+  NegocioOption,
+  SocioOption,
+  TareaEstado,
+  TareaHistorialRow,
+  TareaRow,
+  TareaTipo,
+} from '../types'
 import { ESTADO_LABEL, TAREA_ESTADOS, TAREA_TIPOS, TIPO_LABEL } from '../types'
 import { AdjuntarDocumentoModal } from './AdjuntarDocumentoModal'
 import { ComentarioForm } from './ComentarioForm'
 import { TareaHistorialTimeline } from './TareaHistorialTimeline'
 
+const HISTORIAL_PREVIEW = 8
+
 interface Props {
   initial: TareaRow
   negocios: NegocioOption[]
   socios: SocioOption[]
+  initialHistorial?: TareaHistorialRow[]
 }
 
-export function TareaDetail({ initial, negocios, socios }: Props) {
+export function TareaDetail({ initial, negocios, socios, initialHistorial }: Props) {
   const router = useRouter()
   const [tarea, setTarea] = useState(initial)
   const [titulo, setTitulo] = useState(initial.titulo)
@@ -31,7 +43,11 @@ export function TareaDetail({ initial, negocios, socios }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [showAdjunto, setShowAdjunto] = useState(false)
-  const { historial, loading: histLoading, reload } = useTareaHistorial(initial.id)
+  const [showHistorialModal, setShowHistorialModal] = useState(false)
+  const { historial, loading: histLoading, reload } = useTareaHistorial(
+    initial.id,
+    initialHistorial
+  )
 
   const yaAdjuntados = historial
     .filter((h) => h.tipo_evento === 'documento_adjunto' && h.documento_id)
@@ -188,18 +204,52 @@ export function TareaDetail({ initial, negocios, socios }: Props) {
       </section>
 
       <section className="grid gap-6 lg:grid-cols-2">
-        <div className="cmd-panel space-y-4 p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[var(--cmd-text)]">Historial</h2>
+        <div className="cmd-panel flex flex-col space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-[var(--cmd-text)]">
+              Historial
+              {!histLoading && historial.length > 0 && (
+                <span className="ml-2 text-sm font-normal text-[var(--cmd-text-muted)]">
+                  ({historial.length})
+                </span>
+              )}
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setShowHistorialModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--cmd-border)] bg-[var(--cmd-bg)] px-3 py-1.5 text-sm text-[var(--cmd-text-muted)] hover:text-[var(--cmd-text)]"
+              >
+                <Expand className="h-3.5 w-3.5" />
+                Ampliar
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAdjunto(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--cmd-border)] bg-[var(--cmd-bg)] px-3 py-1.5 text-sm text-[var(--cmd-text-muted)] hover:text-[var(--cmd-text)]"
+              >
+                <Paperclip className="h-3.5 w-3.5" />
+                Adjuntar
+              </button>
+            </div>
+          </div>
+          <div className="max-h-[min(42vh,320px)] overflow-y-auto pr-1">
+            <TareaHistorialTimeline
+              historial={historial}
+              socios={socios}
+              loading={histLoading}
+              limit={HISTORIAL_PREVIEW}
+            />
+          </div>
+          {!histLoading && historial.length > HISTORIAL_PREVIEW && (
             <button
               type="button"
-              onClick={() => setShowAdjunto(true)}
-              className="rounded-md border border-[var(--cmd-border)] bg-[var(--cmd-bg)] px-3 py-1.5 text-sm text-[var(--cmd-text-muted)] hover:text-[var(--cmd-text)]"
+              onClick={() => setShowHistorialModal(true)}
+              className="text-left text-xs text-[var(--cmd-text-muted)] hover:text-[var(--cmd-text)] hover:underline"
             >
-              Adjuntar documentos
+              Ver los {historial.length - HISTORIAL_PREVIEW} eventos anteriores…
             </button>
-          </div>
-          <TareaHistorialTimeline historial={historial} socios={socios} loading={histLoading} />
+          )}
         </div>
         <div className="cmd-panel p-5">
           <ComentarioForm
@@ -210,6 +260,16 @@ export function TareaDetail({ initial, negocios, socios }: Props) {
           />
         </div>
       </section>
+
+      <SimpleModal
+        open={showHistorialModal}
+        onClose={() => setShowHistorialModal(false)}
+        title={`Historial · ${historial.length} evento${historial.length === 1 ? '' : 's'}`}
+        className="max-h-[92vh] max-w-4xl sm:max-h-[88vh]"
+        contentClassName="max-h-[min(82vh,720px)] sm:max-h-[min(78vh,720px)]"
+      >
+        <TareaHistorialTimeline historial={historial} socios={socios} loading={histLoading} />
+      </SimpleModal>
 
       <AdjuntarDocumentoModal
         open={showAdjunto}

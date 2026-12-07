@@ -5,11 +5,12 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { DeleteIconButton, SaveIconButton } from '@/components/ui/IconAction'
 import {
+  deleteAccesoUsuario,
   deleteParticipacion,
-  saveUsuarioRol,
+  saveAccesoUsuario,
   setParticipacionConComplemento,
+  type AccesoUsuarioRow,
   type ParticipacionRow,
-  type UsuarioRolRow,
 } from '../lib/configuracion'
 
 type Socio = { id: string; nombre: string }
@@ -266,47 +267,147 @@ export function ConfigParticipacion({
   )
 }
 
-export function ConfigUsuariosRoles({
+function NegocioChecks({
+  negocios,
+  selectedIds,
+  disabled,
+  onChange,
+}: {
+  negocios: Negocio[]
+  selectedIds: string[]
+  disabled?: boolean
+  onChange: (ids: string[]) => void
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      {negocios.map((n) => {
+        const checked = selectedIds.includes(n.id)
+        return (
+          <label key={n.id} className="flex items-center gap-2 text-xs text-zinc-700">
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={checked}
+              onChange={() => {
+                onChange(
+                  checked ? selectedIds.filter((id) => id !== n.id) : [...selectedIds, n.id]
+                )
+              }}
+            />
+            {n.codigo}
+          </label>
+        )
+      })}
+    </div>
+  )
+}
+
+export function ConfigAccesoUsuarios({
   initial,
   socios,
+  negocios,
   canEdit,
 }: {
-  initial: UsuarioRolRow[]
+  initial: AccesoUsuarioRow[]
   socios: Socio[]
+  negocios: Negocio[]
   canEdit: boolean
 }) {
   const router = useRouter()
   const [rows, setRows] = useState(initial)
+  const [email, setEmail] = useState('')
+  const [rol, setRol] = useState<'superadmin' | 'usuario_normal'>('usuario_normal')
+  const [socioId, setSocioId] = useState('')
+  const [negocioIds, setNegocioIds] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
 
-  async function save(row: UsuarioRolRow) {
+  useEffect(() => {
+    setRows(initial)
+  }, [initial])
+
+  function patchRow(emailKey: string, patch: Partial<AccesoUsuarioRow>) {
+    setRows((prev) => prev.map((x) => (x.email === emailKey ? { ...x, ...patch } : x)))
+  }
+
+  async function save(row: AccesoUsuarioRow) {
     if (!canEdit) return
-    setBusyId(row.user_id)
+    setBusyKey(row.email)
     setError(null)
     try {
-      await saveUsuarioRol({
+      await saveAccesoUsuario({
+        email: row.email,
         user_id: row.user_id,
         rol: row.rol,
         socio_id: row.socio_id,
+        negocio_ids: row.negocio_ids,
       })
       router.refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al guardar')
     } finally {
-      setBusyId(null)
+      setBusyKey(null)
+    }
+  }
+
+  async function remove(row: AccesoUsuarioRow) {
+    if (!canEdit) return
+    setBusyKey(row.email)
+    setError(null)
+    try {
+      await deleteAccesoUsuario({ email: row.email, user_id: row.user_id })
+      router.refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al quitar')
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  async function addUsuario(e: React.FormEvent) {
+    e.preventDefault()
+    if (!canEdit) return
+    setBusyKey('__new__')
+    setError(null)
+    try {
+      const vwId = negocios.find((n) => n.codigo === 'VIRTUALWAITER')?.id
+      const ids =
+        rol === 'superadmin'
+          ? []
+          : negocioIds.length > 0
+            ? negocioIds
+            : vwId
+              ? [vwId]
+              : []
+      await saveAccesoUsuario({
+        email,
+        user_id: null,
+        rol,
+        socio_id: socioId || null,
+        negocio_ids: ids,
+      })
+      setEmail('')
+      setRol('usuario_normal')
+      setSocioId('')
+      setNegocioIds([])
+      router.refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error al autorizar')
+    } finally {
+      setBusyKey(null)
     }
   }
 
   return (
     <section className="space-y-3">
-      <h2 className="text-base font-semibold">Usuarios y roles</h2>
+      <h2 className="text-base font-semibold">Acceso y roles</h2>
       <p className="text-sm text-zinc-600">
-        Asigna rol a usuarios que ya existen en Supabase Auth. La invitación por correo llega en
-        Fase 10.
+        Una sola lista: quién puede entrar, con qué rol y a qué negocios.{' '}
+        <span className="font-medium">Pendiente</span> = autorizado, aún no creó contraseña en
+        /login. <span className="font-medium">Activo</span> = ya tiene cuenta.
       </p>
       {!canEdit && (
-        <p className="text-xs text-amber-800">Solo un superadmin puede cambiar roles.</p>
+        <p className="text-xs text-amber-800">Solo un superadmin puede gestionar el acceso.</p>
       )}
       {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
@@ -315,38 +416,44 @@ export function ConfigUsuariosRoles({
           <thead className="border-b bg-zinc-50 text-left text-zinc-600">
             <tr>
               <th className="px-4 py-2">Email</th>
+              <th className="px-4 py-2">Estado</th>
               <th className="px-4 py-2">Rol</th>
-              <th className="px-4 py-2">Socio asociado</th>
+              <th className="px-4 py-2">Socio</th>
+              <th className="px-4 py-2">Negocios</th>
               <th className="px-4 py-2" />
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-4 py-6 text-center text-zinc-500">
-                  No hay usuarios en Auth todavía.
+                <td colSpan={6} className="px-4 py-6 text-center text-zinc-500">
+                  Nadie autorizado todavía. Agrega un correo abajo.
                 </td>
               </tr>
             )}
             {rows.map((r) => (
-              <tr key={r.user_id} className="border-b border-zinc-100">
+              <tr key={r.email} className="border-b border-zinc-100 align-top">
                 <td className="px-4 py-2">{r.email}</td>
+                <td className="px-4 py-2">
+                  <span
+                    className={
+                      r.estado === 'activo'
+                        ? 'rounded bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800'
+                        : 'rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900'
+                    }
+                  >
+                    {r.estado === 'activo' ? 'Activo' : 'Pendiente'}
+                  </span>
+                </td>
                 <td className="px-4 py-2">
                   <select
                     disabled={!canEdit}
                     className="rounded border px-2 py-1"
                     value={r.rol}
                     onChange={(e) =>
-                      setRows((prev) =>
-                        prev.map((x) =>
-                          x.user_id === r.user_id
-                            ? {
-                                ...x,
-                                rol: e.target.value as 'superadmin' | 'usuario_normal',
-                              }
-                            : x
-                        )
-                      )
+                      patchRow(r.email, {
+                        rol: e.target.value as 'superadmin' | 'usuario_normal',
+                      })
                     }
                   >
                     <option value="superadmin">Superadmin</option>
@@ -358,15 +465,7 @@ export function ConfigUsuariosRoles({
                     disabled={!canEdit}
                     className="rounded border px-2 py-1"
                     value={r.socio_id ?? ''}
-                    onChange={(e) =>
-                      setRows((prev) =>
-                        prev.map((x) =>
-                          x.user_id === r.user_id
-                            ? { ...x, socio_id: e.target.value || null }
-                            : x
-                        )
-                      )
-                    }
+                    onChange={(e) => patchRow(r.email, { socio_id: e.target.value || null })}
                   >
                     <option value="">—</option>
                     {socios.map((s) => (
@@ -376,13 +475,32 @@ export function ConfigUsuariosRoles({
                     ))}
                   </select>
                 </td>
-                <td className="px-4 py-2 text-right">
-                  {canEdit && (
-                    <SaveIconButton
-                      label="Guardar rol"
-                      disabled={busyId === r.user_id}
-                      onClick={() => void save(r)}
+                <td className="px-4 py-2">
+                  {r.rol === 'superadmin' ? (
+                    <span className="text-xs text-zinc-500">Todos</span>
+                  ) : (
+                    <NegocioChecks
+                      negocios={negocios}
+                      selectedIds={r.negocio_ids}
+                      disabled={!canEdit}
+                      onChange={(ids) => patchRow(r.email, { negocio_ids: ids })}
                     />
+                  )}
+                </td>
+                <td className="px-4 py-2">
+                  {canEdit && (
+                    <div className="flex items-center justify-end gap-1">
+                      <SaveIconButton
+                        label="Guardar"
+                        disabled={busyKey === r.email}
+                        onClick={() => void save(r)}
+                      />
+                      <DeleteIconButton
+                        label="Quitar acceso"
+                        disabled={busyKey === r.email}
+                        onClick={() => void remove(r)}
+                      />
+                    </div>
                   )}
                 </td>
               </tr>
@@ -390,6 +508,69 @@ export function ConfigUsuariosRoles({
           </tbody>
         </table>
       </div>
+
+      {canEdit && (
+        <form
+          onSubmit={addUsuario}
+          className="grid gap-3 rounded-lg border border-zinc-200 bg-white p-4 sm:grid-cols-2"
+        >
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="font-medium text-zinc-700">Email</span>
+            <input
+              type="email"
+              required
+              className="rounded-md border px-3 py-2"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="font-medium text-zinc-700">Rol</span>
+            <select
+              className="rounded-md border px-3 py-2"
+              value={rol}
+              onChange={(e) => setRol(e.target.value as 'superadmin' | 'usuario_normal')}
+            >
+              <option value="usuario_normal">Usuario normal</option>
+              <option value="superadmin">Superadmin</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="font-medium text-zinc-700">Socio (opcional)</span>
+            <select
+              className="rounded-md border px-3 py-2"
+              value={socioId}
+              onChange={(e) => setSocioId(e.target.value)}
+            >
+              <option value="">—</option>
+              {socios.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
+          {rol === 'usuario_normal' && (
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="font-medium text-zinc-700">Negocios</span>
+              <NegocioChecks
+                negocios={negocios}
+                selectedIds={negocioIds}
+                onChange={setNegocioIds}
+              />
+            </div>
+          )}
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              disabled={busyKey === '__new__'}
+              className="rounded-md bg-zinc-900 px-4 py-2 text-white disabled:opacity-50"
+            >
+              Autorizar acceso
+            </button>
+          </div>
+        </form>
+      )}
     </section>
   )
 }

@@ -1,20 +1,22 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getTareaHistorial } from '../lib/actions'
 import type { TareaHistorialRow } from '../types'
 
-export function useTareaHistorial(tareaId: string) {
-  const [historial, setHistorial] = useState<TareaHistorialRow[]>([])
-  const [loading, setLoading] = useState(true)
+export function useTareaHistorial(tareaId: string, initialHistorial?: TareaHistorialRow[]) {
+  const [historial, setHistorial] = useState<TareaHistorialRow[]>(initialHistorial ?? [])
+  const [loading, setLoading] = useState(initialHistorial === undefined)
   const [error, setError] = useState<string | null>(null)
+  const fetchedId = useRef<string | null>(initialHistorial !== undefined ? tareaId : null)
 
   const reload = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
       const rows = await getTareaHistorial(tareaId)
-      setHistorial(rows as TareaHistorialRow[])
+      setHistorial(rows)
+      fetchedId.current = tareaId
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error al cargar historial')
     } finally {
@@ -23,8 +25,9 @@ export function useTareaHistorial(tareaId: string) {
   }, [tareaId])
 
   useEffect(() => {
+    if (fetchedId.current === tareaId) return
     void reload()
-  }, [reload])
+  }, [tareaId, reload])
 
   return { historial, loading, error, reload }
 }

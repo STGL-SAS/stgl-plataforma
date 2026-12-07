@@ -1,6 +1,9 @@
 import type { Metadata } from 'next'
+import { cookies } from 'next/headers'
 import { Fraunces, Inter, JetBrains_Mono } from 'next/font/google'
 import { PlatformChrome } from '@/components/layout/PlatformChrome'
+import { getSessionAccess } from '@/lib/auth/access'
+import { MUST_RESET_PASSWORD_COOKIE } from '@/lib/auth/password-reset-cookie'
 import './globals.css'
 
 const inter = Inter({
@@ -27,14 +30,39 @@ export const metadata: Metadata = {
   },
 }
 
-export default function RootLayout({ children }: LayoutProps<'/'>) {
+export default async function RootLayout({ children }: LayoutProps<'/'>) {
+  let navAccess: {
+    isSuperadmin: boolean
+    email: string
+    negocioCodigos: string[]
+    homeHref: string
+  } | null = null
+  try {
+    const access = await getSessionAccess()
+    if (access) {
+      navAccess = {
+        isSuperadmin: access.isSuperadmin,
+        email: access.email,
+        negocioCodigos: access.negocioCodigos,
+        homeHref: access.homeHref,
+      }
+    }
+  } catch {
+    navAccess = null
+  }
+
+  const jar = await cookies()
+  const mustResetPassword = jar.get(MUST_RESET_PASSWORD_COOKIE)?.value === '1'
+
   return (
     <html
       lang="es"
       className={`${inter.variable} ${fraunces.variable} ${jetbrains.variable} h-full antialiased`}
     >
       <body className="min-h-full">
-        <PlatformChrome>{children}</PlatformChrome>
+        <PlatformChrome navAccess={navAccess} mustResetPassword={mustResetPassword}>
+          {children}
+        </PlatformChrome>
       </body>
     </html>
   )

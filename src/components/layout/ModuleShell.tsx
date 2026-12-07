@@ -17,6 +17,7 @@ function ScrollableModuleNav({ links }: { links: NavLink[] }) {
           <Link
             key={link.href}
             href={link.href}
+            prefetch
             data-active={isNavActive(pathname, link.href, link.exact)}
           >
             {link.label}

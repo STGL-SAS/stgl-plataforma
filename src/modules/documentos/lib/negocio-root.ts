@@ -1,9 +1,11 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { assertNegocioAccess } from '@/lib/auth/access'
 
 export async function getNegocioOnedriveRoot(negocioId: string): Promise<string | null> {
   if (!negocioId.trim()) return null
+  await assertNegocioAccess(negocioId)
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('negocios')

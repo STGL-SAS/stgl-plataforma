@@ -1,6 +1,7 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { assertNegocioAccess } from '@/lib/auth/access'
 import { getBalancePorNegocio, type BalanceNegocioDetalle } from '@/modules/contabilidad/actions/balance'
 import { getGastosFijosNegocio, getGastosOcasionalesNegocio } from '@/modules/hardtech/lib/queries'
 import { getTareas } from '@/modules/tareas/lib/actions'
@@ -51,6 +52,7 @@ export type ResumenNegocioData = {
 }
 
 export async function getResumenNegocioData(negocioId: string): Promise<ResumenNegocioData> {
+  await assertNegocioAccess(negocioId)
   const supabase = createAdminClient()
 
   const [balance, fijos, ocasionales, tareasRaw, docsRes, docsCountRes] = await Promise.all([

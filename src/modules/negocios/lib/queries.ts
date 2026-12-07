@@ -1,5 +1,6 @@
 'use server'
 
+import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { slugToCodigo } from './slugs'
 
@@ -10,7 +11,7 @@ export type NegocioRecord = {
   estado: string
 }
 
-export async function getNegocioBySlug(slug: string): Promise<NegocioRecord | null> {
+export const getNegocioBySlug = cache(async (slug: string): Promise<NegocioRecord | null> => {
   const codigo = slugToCodigo(slug)
   if (!codigo) return null
 
@@ -30,7 +31,7 @@ export async function getNegocioBySlug(slug: string): Promise<NegocioRecord | nu
     nombre: data.nombre as string,
     estado: data.estado as string,
   }
-}
+})
 
 export async function assertNegocioSlug(slug: string): Promise<NegocioRecord> {
   const negocio = await getNegocioBySlug(slug)

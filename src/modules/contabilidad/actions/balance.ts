@@ -1,6 +1,11 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  allowedNegocioIdsOrThrow,
+  assertNegocioAccess,
+  requireSessionAccess,
+} from '@/lib/auth/access'
 import { getUtilidadHardtechCalculada } from '@/modules/hardtech/lib/queries'
 
 export interface BalanceNegocio {
@@ -98,6 +103,7 @@ async function utilidadMesDesdeTransacciones(negocioId: string, now = new Date()
 
 /** Balance por negocio desde transacciones clasificadas (sin lógica especial HARDTECH). */
 export async function getBalancePorNegocio(negocioId: string): Promise<BalanceNegocioDetalle> {
+  await assertNegocioAccess(negocioId)
   const supabase = createAdminClient()
   const { data: neg } = await supabase
     .from('negocios')
@@ -135,24 +141,31 @@ export async function getBalancePorNegocio(negocioId: string): Promise<BalanceNe
 }
 
 export async function getBalanceConsolidado(): Promise<BalanceConsolidado> {
+  const access = await requireSessionAccess()
+  const scope = allowedNegocioIdsOrThrow(access)
   const supabase = createAdminClient()
 
+  let negociosQuery = supabase
+    .from('negocios')
+    .select('id, codigo, nombre')
+    .neq('codigo', 'STGL')
+    .order('codigo')
+  if (scope !== 'all') negociosQuery = negociosQuery.in('id', scope)
+
+  let partQuery = supabase
+    .from('socios_participacion')
+    .select('negocio_id, socio_id, porcentaje, socios(nombre), negocios(codigo, nombre)')
+  if (scope !== 'all') partQuery = partQuery.in('negocio_id', scope)
+
   const [{ data: negocios, error: negError }, { data: participaciones, error: partError }] =
-    await Promise.all([
-      supabase
-        .from('negocios')
-        .select('id, codigo, nombre')
-        .neq('codigo', 'STGL')
-        .order('codigo'),
-      supabase
-        .from('socios_participacion')
-        .select('negocio_id, socio_id, porcentaje, socios(nombre), negocios(codigo, nombre)'),
-    ])
+    await Promise.all([negociosQuery, partQuery])
 
   if (negError) throw new Error(negError.message)
   if (partError) throw new Error(partError.message)
 
-  const hardtechUtilidad = await getUtilidadHardtechCalculada()
+  const includesHardtech =
+    scope === 'all' || (negocios ?? []).some((n) => n.codigo === 'HARDTECH')
+  const hardtechUtilidad = includesHardtech ? await getUtilidadHardtechCalculada() : 0
 
   const por_negocio: BalanceNegocio[] = []
 

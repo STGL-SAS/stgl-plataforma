@@ -2,11 +2,13 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import {
   Building2,
   FolderOpen,
+  KeyRound,
   LayoutDashboard,
+  LogOut,
   Menu,
   Settings,
   Users,
@@ -19,6 +21,15 @@ import { cn } from '@/lib/cn'
 import { commandColors } from '@/styles/command-tokens'
 import { isNavActive } from '@/lib/navigation'
 import { BusinessLogo } from '@/components/ui/BusinessLogo'
+import { codigoToSlug } from '@/modules/negocios/lib/slugs'
+import { signOut } from '@/modules/core/lib/auth-actions'
+
+export type NavAccess = {
+  isSuperadmin: boolean
+  email: string
+  negocioCodigos: string[]
+  homeHref: string
+}
 
 type NavItem = {
   href: string
@@ -38,9 +49,24 @@ const PLATFORM_NAV: NavItem[] = [
 ]
 
 const BUSINESS_NAV: NavItem[] = [
-  { href: '/hardtech/resumen', label: 'HARDTECH', logoCodigo: 'HARDTECH', color: commandColors.businesses.HARDTECH },
-  { href: '/inventario-hydrex', label: 'HYDREX', logoCodigo: 'HYDREX', color: commandColors.businesses.HYDREX },
-  { href: '/negocios/hangarc', label: 'HANGARC', logoCodigo: 'HANGARC', color: commandColors.businesses.HANGARC },
+  {
+    href: '/hardtech/resumen',
+    label: 'HARDTECH',
+    logoCodigo: 'HARDTECH',
+    color: commandColors.businesses.HARDTECH,
+  },
+  {
+    href: '/inventario-hydrex',
+    label: 'HYDREX',
+    logoCodigo: 'HYDREX',
+    color: commandColors.businesses.HYDREX,
+  },
+  {
+    href: '/negocios/hangarc',
+    label: 'HANGARC',
+    logoCodigo: 'HANGARC',
+    color: commandColors.businesses.HANGARC,
+  },
   {
     href: '/negocios/virtualwaiter',
     label: 'VirtualWaiter',
@@ -54,6 +80,12 @@ const CONFIG_NAV: NavItem = {
   href: '/configuracion',
   label: 'Configuración',
   icon: Settings,
+}
+
+const CUENTA_NAV: NavItem = {
+  href: '/cuenta',
+  label: 'Mi cuenta',
+  icon: KeyRound,
 }
 
 function SidebarLink({
@@ -72,6 +104,7 @@ function SidebarLink({
   return (
     <Link
       href={item.href}
+      prefetch
       aria-current={active ? 'page' : undefined}
       onClick={onNavigate}
       className={cn(
@@ -98,17 +131,41 @@ function SidebarLink({
   )
 }
 
+function filterNavForAccess(items: NavItem[], access: NavAccess | null): NavItem[] {
+  if (!access || access.isSuperadmin) return items
+  const allowed = new Set(access.negocioCodigos.map((c) => c.toUpperCase()))
+  return items.filter((item) => {
+    if (item.logoCodigo && allowed.has(item.logoCodigo.toUpperCase())) return true
+    const m = item.href.match(/^\/negocios\/([^/]+)/)
+    if (m) {
+      for (const codigo of allowed) {
+        if (codigoToSlug(codigo) === m[1]) return true
+      }
+    }
+    return false
+  })
+}
+
 function SidebarNav({
   pathname,
   onNavigate,
+  access,
 }: {
   pathname: string
   onNavigate?: () => void
+  access: NavAccess | null
 }) {
+  const [pending, startTransition] = useTransition()
+  const isSuperadmin = !access || access.isSuperadmin
+  const platformItems = isSuperadmin ? PLATFORM_NAV : []
+  const businessItems = filterNavForAccess(BUSINESS_NAV, access)
+  const homeHref = access?.homeHref ?? '/'
+
   return (
     <>
       <Link
-        href="/"
+        href={homeHref}
+        prefetch
         onClick={onNavigate}
         className="mx-3 mb-4 flex items-center gap-2 rounded-lg border border-[var(--cmd-border)] bg-[var(--cmd-panel)] px-3 py-2"
         title="STGL Plataforma"
@@ -120,20 +177,49 @@ function SidebarNav({
       </Link>
 
       <nav className="flex flex-1 flex-col overflow-y-auto px-2">
-        <div className="flex flex-col gap-0.5">
-          {PLATFORM_NAV.map((item) => (
-            <SidebarLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
-          ))}
-        </div>
-        <div className="mt-5 flex flex-col gap-0.5 border-t border-[var(--cmd-border)] pt-4">
-          {BUSINESS_NAV.map((item) => (
+        {platformItems.length > 0 && (
+          <div className="flex flex-col gap-0.5">
+            {platformItems.map((item) => (
+              <SidebarLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
+            ))}
+          </div>
+        )}
+        <div
+          className={cn(
+            'flex flex-col gap-0.5',
+            platformItems.length > 0 && 'mt-5 border-t border-[var(--cmd-border)] pt-4'
+          )}
+        >
+          {businessItems.map((item) => (
             <SidebarLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
           ))}
         </div>
       </nav>
 
-      <div className="mt-auto shrink-0 border-t border-[var(--cmd-border)] px-2 pt-3">
-        <SidebarLink item={CONFIG_NAV} pathname={pathname} onNavigate={onNavigate} />
+      <div className="mt-auto shrink-0 space-y-2 border-t border-[var(--cmd-border)] px-2 pt-3">
+        {isSuperadmin && (
+          <SidebarLink item={CONFIG_NAV} pathname={pathname} onNavigate={onNavigate} />
+        )}
+        <SidebarLink item={CUENTA_NAV} pathname={pathname} onNavigate={onNavigate} />
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            onNavigate?.()
+            startTransition(() => {
+              void signOut()
+            })
+          }}
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-[var(--cmd-text-muted)] transition-colors hover:bg-[var(--cmd-panel-hover)] hover:text-[var(--cmd-text)]"
+        >
+          <LogOut className="h-[18px] w-[18px] shrink-0" />
+          <span>{pending ? 'Saliendo…' : 'Cerrar sesión'}</span>
+        </button>
+        {access?.email && (
+          <p className="truncate px-3 pb-1 text-[11px] text-[var(--cmd-text-dim)]" title={access.email}>
+            {access.email}
+          </p>
+        )}
       </div>
     </>
   )
@@ -153,13 +239,30 @@ function useIsLgUp() {
   return isLgUp
 }
 
-export function PlatformChrome({ children }: { children: React.ReactNode }) {
+export function PlatformChrome({
+  children,
+  navAccess,
+  mustResetPassword = false,
+}: {
+  children: React.ReactNode
+  navAccess: NavAccess | null
+  /** Tras enlace de “olvidé contraseña”: sin menú hasta cambiar la clave */
+  mustResetPassword?: boolean
+}) {
   const pathname = usePathname()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const isLgUp = useIsLgUp()
 
+  const bare = useMemo(
+    () => pathname === '/login' || pathname.startsWith('/login/') || pathname.startsWith('/auth/'),
+    [pathname]
+  )
+
+  const [navPending, setNavPending] = useState(false)
+
   useEffect(() => {
     setMobileNavOpen(false)
+    setNavPending(false)
   }, [pathname])
 
   useEffect(() => {
@@ -170,11 +273,28 @@ export function PlatformChrome({ children }: { children: React.ReactNode }) {
     }
   }, [mobileNavOpen, isLgUp])
 
+  // Login / auth / recuperación: sin sidebar ni chrome
+  if (bare || mustResetPassword) {
+    return <div className="command-app min-h-full">{children}</div>
+  }
+
   const closeMobileNav = () => setMobileNavOpen(false)
+  const markNavigating = () => {
+    setNavPending(true)
+    closeMobileNav()
+  }
   const sidebarOffScreen = !isLgUp && !mobileNavOpen
 
   return (
     <div className="command-app flex min-h-full flex-col lg:flex-row">
+      {navPending && (
+        <div
+          className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-0.5 overflow-hidden bg-[var(--cmd-border)]"
+          aria-hidden
+        >
+          <div className="h-full w-1/3 animate-pulse bg-[var(--cmd-text-muted)]" />
+        </div>
+      )}
       <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-[var(--cmd-border)] bg-[var(--cmd-bg)]/95 px-4 py-3 backdrop-blur-sm lg:hidden">
         <button
           type="button"
@@ -185,7 +305,10 @@ export function PlatformChrome({ children }: { children: React.ReactNode }) {
         >
           <Menu className="h-[18px] w-[18px]" />
         </button>
-        <Link href="/" className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--cmd-text)]">
+        <Link
+          href={navAccess?.homeHref ?? '/'}
+          className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--cmd-text)]"
+        >
           STGL Plataforma
         </Link>
       </header>
@@ -217,10 +340,17 @@ export function PlatformChrome({ children }: { children: React.ReactNode }) {
             <X className="h-[18px] w-[18px]" />
           </button>
         </div>
-        <SidebarNav pathname={pathname} onNavigate={closeMobileNav} />
+        <SidebarNav pathname={pathname} onNavigate={markNavigating} access={navAccess} />
       </aside>
 
-      <div className="command-main min-h-0 min-w-0 flex-1">{children}</div>
+      <div
+        className={cn(
+          'command-main min-h-0 min-w-0 flex-1 transition-opacity duration-150',
+          navPending && 'opacity-70'
+        )}
+      >
+        {children}
+      </div>
     </div>
   )
 }

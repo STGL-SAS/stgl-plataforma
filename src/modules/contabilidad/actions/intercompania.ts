@@ -1,6 +1,11 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  allowedNegocioIdsOrThrow,
+  assertNegocioAccess,
+  requireSessionAccess,
+} from '@/lib/auth/access'
 import type { MovimientoIntercompania, MovimientoIntercompaniaInput } from '../types'
 
 function mapMovimiento(row: Record<string, unknown>): MovimientoIntercompania {
@@ -22,6 +27,8 @@ function mapMovimiento(row: Record<string, unknown>): MovimientoIntercompania {
 }
 
 export async function getMovimientosIntercompania(): Promise<MovimientoIntercompania[]> {
+  const access = await requireSessionAccess()
+  const scope = allowedNegocioIdsOrThrow(access)
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('movimientos_intercompania')
@@ -31,7 +38,12 @@ export async function getMovimientosIntercompania(): Promise<MovimientoIntercomp
     .order('fecha', { ascending: false })
 
   if (error) throw new Error(error.message)
-  return (data ?? []).map(mapMovimiento)
+  const rows = (data ?? []).map(mapMovimiento)
+  if (scope === 'all') return rows
+  const allowed = new Set(scope)
+  return rows.filter(
+    (m) => allowed.has(m.negocio_origen_id) || allowed.has(m.negocio_destino_id)
+  )
 }
 
 export async function createMovimientoIntercompania(
@@ -40,6 +52,8 @@ export async function createMovimientoIntercompania(
   if (input.negocio_origen_id === input.negocio_destino_id) {
     throw new Error('El negocio origen y destino deben ser distintos')
   }
+  await assertNegocioAccess(input.negocio_origen_id)
+  await assertNegocioAccess(input.negocio_destino_id)
 
   const supabase = createAdminClient()
   const { data, error } = await supabase
@@ -66,6 +80,16 @@ export async function marcarIntercompaniaSaldado(
   id: string
 ): Promise<MovimientoIntercompania> {
   const supabase = createAdminClient()
+  const { data: existing, error: findError } = await supabase
+    .from('movimientos_intercompania')
+    .select('negocio_origen_id, negocio_destino_id')
+    .eq('id', id)
+    .maybeSingle()
+  if (findError) throw new Error(findError.message)
+  if (!existing) throw new Error('Movimiento no encontrado.')
+  await assertNegocioAccess(existing.negocio_origen_id as string)
+  await assertNegocioAccess(existing.negocio_destino_id as string)
+
   const { data, error } = await supabase
     .from('movimientos_intercompania')
     .update({ estado: 'saldado' })

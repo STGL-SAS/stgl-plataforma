@@ -1,5 +1,6 @@
 'use server'
 
+import { assertNegocioAccess, assertNegocioCodigoAccess } from '@/lib/auth/access'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { throwFriendlyDbError } from '../lib/db-errors'
 import type { ComponenteAplicado, HydrexInsumo, HydrexTipoInsumo, HydrexVentaInput } from '../lib/tipos'
@@ -21,6 +22,7 @@ export async function upsertTipoInsumo(
     orden: number
   }>
 ) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   if (input.id) {
     const { codigo: _codigo, ...update } = input
@@ -44,6 +46,7 @@ export async function upsertInsumo(
     activo: boolean
   }>
 ) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
 
   if (!input.tipo_insumo_id) {
@@ -148,6 +151,7 @@ export type UpsertProductoInput = {
 }
 
 export async function upsertProducto(input: UpsertProductoInput) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const tipo = input.tipo_producto === 'caja' ? 'caja' : 'individual'
   const nombre = input.nombre.trim()
@@ -293,6 +297,7 @@ export async function upsertProducto(input: UpsertProductoInput) {
 }
 
 export async function upsertPrecio(input: Record<string, unknown>) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
 
   let productoId = input.producto_id != null ? String(input.producto_id) : null
@@ -373,6 +378,7 @@ export type UpsertComponenteInput = {
 }
 
 export async function upsertComponente(input: UpsertComponenteInput) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const negocioId = await getHydrexNegocioId()
   const valor =
@@ -391,6 +397,7 @@ export async function upsertComponente(input: UpsertComponenteInput) {
 }
 
 export async function toggleComponenteActivo(id: string, activo: boolean) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { error } = await supabase
     .from('hydrex_componentes_costo')
@@ -400,6 +407,7 @@ export async function toggleComponenteActivo(id: string, activo: boolean) {
 }
 
 export async function upsertEnvioTarifa(input: Record<string, unknown>) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const negocioId = await getHydrexNegocioId()
   const row = { ...input, negocio_id: negocioId }
@@ -413,6 +421,7 @@ export async function upsertEnvioTarifa(input: Record<string, unknown>) {
 }
 
 export async function upsertProveedor(input: Record<string, unknown>) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const negocioId = await getHydrexNegocioId()
   const row = { ...input, negocio_id: negocioId }
@@ -434,12 +443,14 @@ export async function crearCompra(input: {
   documento_url?: string
   notas?: string
 }) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const { error } = await supabase.from('hydrex_compras').insert(input)
   if (error) throwFriendlyDbError(error)
 }
 
 export async function upsertGastoFijo(input: Record<string, unknown>) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const negocioId = await getHydrexNegocioId()
   const row = { ...input, negocio_id: negocioId }
@@ -453,6 +464,7 @@ export async function upsertGastoFijo(input: Record<string, unknown>) {
 }
 
 export async function upsertCliente(input: Record<string, unknown>) {
+  await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const negocioId = await getHydrexNegocioId()
   const row = { ...input, negocio_id: negocioId }
@@ -477,6 +489,8 @@ export interface TransaccionConVentaInput {
 }
 
 export async function createTransaccionConVentaHydrex(input: TransaccionConVentaInput) {
+  await assertNegocioCodigoAccess('HYDREX')
+  await assertNegocioAccess(input.negocio_id)
   if (input.venta.costo_producto_unitario == null) {
     throw new Error(
       'No se puede registrar la venta: no hay stock de compras suficiente para el costo FIFO de esta cantidad.'

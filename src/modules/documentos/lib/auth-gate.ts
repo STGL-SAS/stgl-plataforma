@@ -1,34 +1,17 @@
-import { createClient } from '@/lib/supabase/server'
-import { createAdminClient } from '@/lib/supabase/admin'
+import { getSessionAccess } from '@/lib/auth/access'
 
 /**
- * Auth de usuarios aún no está cableada en la app (Fase 8/10).
- * Si hay sesión Supabase, exige usuario; si no hay sesión (estado actual
- * del producto), permite la operación igual que el resto de módulos
- * internos que usan service role.
+ * OneDrive / sync: solo superadmin con sesión.
  */
 export async function assertCanManageOneDrive(): Promise<{ userId: string | null }> {
-  try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (user) {
-      const admin = createAdminClient()
-      const { data: socio } = await admin
-        .from('socios')
-        .select('id, rol')
-        .eq('user_id', user.id)
-        .maybeSingle()
-      if (socio && socio.rol !== 'superadmin') {
-        throw new Error('Solo superadmin puede conectar o administrar OneDrive.')
-      }
-      return { userId: user.id }
-    }
-  } catch (e) {
-    if (e instanceof Error && e.message.includes('superadmin')) throw e
+  const access = await getSessionAccess()
+  if (!access) {
+    throw new Error('Debes iniciar sesión.')
   }
-  return { userId: null }
+  if (!access.isSuperadmin) {
+    throw new Error('Solo superadmin puede conectar o administrar OneDrive.')
+  }
+  return { userId: access.userId }
 }
 
 /** Mismo criterio que assertCanManageOneDrive, para ocultar acciones en UI. */

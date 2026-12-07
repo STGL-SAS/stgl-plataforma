@@ -1,7 +1,7 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
-import { createClient } from '@/lib/supabase/server'
+import { requireSessionAccess } from '@/lib/auth/access'
 import { buildLiveFeed } from './alerts'
 import { NEGOCIOS_DASHBOARD } from './format'
 
@@ -113,6 +113,10 @@ function num(v: unknown): number {
 }
 
 export async function getDashboardData(): Promise<DashboardData> {
+  const access = await requireSessionAccess()
+  if (!access.isSuperadmin) {
+    throw new Error('No tienes acceso al dashboard consolidado.')
+  }
   const supabase = createAdminClient()
   const fetchFrom = monthsAgoIso(35)
 
@@ -262,52 +266,25 @@ function monthsAgoIso(n: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
 }
 
-/** ¿Puede editar Configuración? Sin sesión (auth aún no cableada) se permite, como el resto de la app. */
+/** ¿Puede editar Configuración? Requiere sesión y rol superadmin. */
 export async function getConfigAuth(): Promise<{
   isSuperadmin: boolean
   userId: string | null
   email: string | null
 }> {
-  try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) {
-      return { isSuperadmin: true, userId: null, email: null }
-    }
-
-    const admin = createAdminClient()
-    const { data: ur } = await admin
-      .from('usuarios_roles')
-      .select('rol')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    if (ur?.rol === 'superadmin') {
-      return { isSuperadmin: true, userId: user.id, email: user.email ?? null }
-    }
-
-    const { data: socio } = await admin
-      .from('socios')
-      .select('rol')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    if (socio?.rol === 'superadmin') {
-      return { isSuperadmin: true, userId: user.id, email: user.email ?? null }
-    }
-
-    return { isSuperadmin: false, userId: user.id, email: user.email ?? null }
-  } catch {
-    return { isSuperadmin: true, userId: null, email: null }
+  const { getSessionAccess } = await import('@/lib/auth/access')
+  const access = await getSessionAccess()
+  if (!access) {
+    return { isSuperadmin: false, userId: null, email: null }
+  }
+  return {
+    isSuperadmin: access.isSuperadmin,
+    userId: access.userId,
+    email: access.email,
   }
 }
 
 export async function assertConfigSuperadmin() {
-  const auth = await getConfigAuth()
-  if (!auth.isSuperadmin) {
-    throw new Error('Solo un superadmin puede realizar esta acción.')
-  }
-  return auth
+  const { assertSuperadmin } = await import('@/lib/auth/access')
+  return assertSuperadmin()
 }

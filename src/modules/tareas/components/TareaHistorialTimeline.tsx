@@ -28,9 +28,18 @@ interface Props {
   historial: TareaHistorialRow[]
   socios: SocioOption[]
   loading?: boolean
+  /** Limita cuántos eventos se renderizan (p. ej. vista previa). */
+  limit?: number
+  className?: string
 }
 
-export function TareaHistorialTimeline({ historial, socios, loading }: Props) {
+export function TareaHistorialTimeline({
+  historial,
+  socios,
+  loading,
+  limit,
+  className,
+}: Props) {
   if (loading) {
     return <p className="text-sm text-[var(--cmd-text-muted)]">Cargando historial…</p>
   }
@@ -39,9 +48,11 @@ export function TareaHistorialTimeline({ historial, socios, loading }: Props) {
     return <p className="text-sm text-[var(--cmd-text-muted)]">Aún no hay eventos en el historial.</p>
   }
 
+  const visible = typeof limit === 'number' ? historial.slice(0, limit) : historial
+
   return (
-    <ol className="space-y-3 border-l border-[var(--cmd-border)] pl-4">
-      {historial.map((ev) => {
+    <ol className={`space-y-3 border-l border-[var(--cmd-border)] pl-4 ${className ?? ''}`}>
+      {visible.map((ev) => {
         let detalle = ''
         if (ev.tipo_evento === 'creacion') {
           detalle = `Estado inicial: ${labelEstado(ev.valor_nuevo)}`
@@ -59,7 +70,9 @@ export function TareaHistorialTimeline({ historial, socios, loading }: Props) {
           <li key={ev.id} className="relative">
             <span className="absolute -left-[1.35rem] top-1.5 h-2.5 w-2.5 rounded-full bg-[var(--cmd-text-dim)]" />
             <p className="text-sm font-medium text-[var(--cmd-text)]">{EVENTO_LABEL[ev.tipo_evento]}</p>
-            <p className="whitespace-pre-wrap text-sm text-[var(--cmd-text-muted)]">{detalle}</p>
+            <p className="whitespace-pre-wrap break-words text-sm text-[var(--cmd-text-muted)] [overflow-wrap:anywhere]">
+              {detalle}
+            </p>
             {ev.tipo_evento === 'documento_adjunto' && ev.documentos?.onedrive_web_url && (
               <a
                 href={ev.documentos.onedrive_web_url}
@@ -70,7 +83,10 @@ export function TareaHistorialTimeline({ historial, socios, loading }: Props) {
                 Abrir en OneDrive
               </a>
             )}
-            <p className="mt-0.5 text-xs text-[var(--cmd-text-dim)]">{formatWhen(ev.created_at)}</p>
+            <p className="mt-0.5 text-xs text-[var(--cmd-text-dim)]">
+              {ev.actor_nombre ? `${ev.actor_nombre} · ` : null}
+              {formatWhen(ev.created_at)}
+            </p>
           </li>
         )
       })}

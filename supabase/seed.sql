@@ -9,9 +9,17 @@ insert into negocios (codigo, nombre, estado) values
   ('STGL', 'STGL (general)', 'activo')
 on conflict (codigo) do nothing;
 
-insert into socios (nombre, rol) values
-  ('Tomás Garcés', 'superadmin'),
-  ('Samuel López', 'superadmin');
+insert into socios (nombre, email, rol)
+values ('Tomás Garcés', 'tomasgarcesmejia@gmail.com', 'superadmin')
+on conflict (email) do update set nombre = excluded.nombre, rol = excluded.rol;
+
+insert into socios (nombre, email, rol)
+values ('Samuel López', 'samuel.lopez.gomez@hotmail.com', 'superadmin')
+on conflict (email) do update set nombre = excluded.nombre, rol = excluded.rol;
+
+insert into socios (nombre, email, rol)
+values ('Santiago Escobar', 'santiago.escobar857@gmail.com', 'usuario_normal')
+on conflict (email) do update set nombre = excluded.nombre, rol = excluded.rol;
 
 insert into socios_participacion (negocio_id, socio_id, porcentaje)
 select n.id, s.id, v.porcentaje
@@ -22,12 +30,29 @@ from (values
   ('HARDTECH', 'Samuel López', 50),
   ('HANGARC', 'Tomás Garcés', 50),
   ('HANGARC', 'Samuel López', 50),
-  ('VIRTUALWAITER', 'Tomás Garcés', 43),
-  ('VIRTUALWAITER', 'Samuel López', 57)
+  ('VIRTUALWAITER', 'Tomás Garcés', 30),
+  ('VIRTUALWAITER', 'Santiago Escobar', 30),
+  ('VIRTUALWAITER', 'Samuel López', 40)
 ) as v(negocio_codigo, socio_nombre, porcentaje)
 join negocios n on n.codigo = v.negocio_codigo
 join socios s on s.nombre = v.socio_nombre
-on conflict (negocio_id, socio_id) do nothing;
+on conflict (negocio_id, socio_id) do update set porcentaje = excluded.porcentaje;
+
+insert into correos_autorizados (email, rol, socio_id, negocios_codigos)
+select 'santiago.escobar857@gmail.com', 'usuario_normal', s.id, array['VIRTUALWAITER']
+from socios s where s.email = 'santiago.escobar857@gmail.com'
+on conflict (email) do update
+set rol = excluded.rol, socio_id = excluded.socio_id, negocios_codigos = excluded.negocios_codigos;
+
+insert into correos_autorizados (email, rol, socio_id, negocios_codigos)
+values
+  ('stglsas@hotmail.com', 'superadmin', null, '{}'),
+  ('tomasgarcesmejia@gmail.com', 'superadmin',
+    (select id from socios where nombre = 'Tomás Garcés' limit 1), '{}'),
+  ('samuel.lopez.gomez@hotmail.com', 'superadmin',
+    (select id from socios where nombre = 'Samuel López' limit 1), '{}')
+on conflict (email) do update
+set rol = excluded.rol, socio_id = coalesce(excluded.socio_id, correos_autorizados.socio_id);
 
 insert into cuentas_bancarias (nombre, tipo, descripcion) values
   ('Bold', 'bold', 'Recibe ventas de HYDREX: Shopify, Mercado Libre, Rappi, distribuidores, ventas en persona.'),

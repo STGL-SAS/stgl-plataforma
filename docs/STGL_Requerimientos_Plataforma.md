@@ -1,20 +1,22 @@
 # Plataforma de Gestión STGL — Documento de Requerimientos
 
-**Sociedad:** STGL (Tomás Garcés y Samuel López)
-**Negocios:** HYDREX, HANGARC, VirtualWaiter
+**Sociedad:** STGL (Tomás Garcés y Samuel López; Santiago Escobar solo en VirtualWaiter)
+**Negocios:** HYDREX, HANGARC, VirtualWaiter, HARDTECH
 **Objetivo:** un sistema único, sin costo inicial, que unifique contabilidad, inventario, documentos y tareas de los 3 negocios y de la sociedad, con trazabilidad total.
 
 ---
 
 ## 1. Estructura societaria
 
-| Negocio | Estado | Participación Tomás | Participación Samuel |
-|---|---|---|---|
-| HYDREX | Operando (ventas activas) | 50% | 50% |
-| HANGARC | En desarrollo | 50% | 50% |
-| VirtualWaiter | En desarrollo | 43% | 57% |
-| HARDTECH | Operando (ventas y mantenimientos activos) | 50% | 50% |
-| STGL (sociedad, gastos/activos comunes) | Paraguas general | — | — |
+| Negocio | Estado | Tomás | Samuel | Santiago |
+|---|---|---|---|---|
+| HYDREX | Operando (ventas activas) | 50% | 50% | — |
+| HANGARC | En desarrollo | 50% | 50% | — |
+| VirtualWaiter | En desarrollo | 30% | 40% | 30% |
+| HARDTECH | Operando (ventas y mantenimientos activos) | 50% | 50% | — |
+| STGL (sociedad, gastos/activos comunes) | Paraguas general | — | — | — |
+
+Santiago Escobar (`santiago.escobar857@gmail.com`) es socio **solo de VirtualWaiter** y en la plataforma tiene acceso limitado a ese negocio.
 
 STGL se maneja como una "entidad" más dentro del sistema, para todo lo que no es específico de un solo negocio (documentos legales de la sociedad, marca STGL, gastos compartidos entre socios que no son de un proyecto puntual).
 
@@ -306,7 +308,7 @@ Un punto explícito de Tomás: la plataforma debe estar **bien estructurada y co
 
 Requisito explícito: la plataforma debe ser **100% escalable**, no solo en volumen de datos sino en estructura de usuarios a futuro.
 
-- **Roles de usuario**: desde el diseño se contempla un sistema de roles — por ejemplo `superadmin` (Tomás y Samuel, acceso total) y `usuario normal` (futuros empleados o colaboradores, con acceso limitado a lo que les corresponda). No se implementa a fondo ahora mismo porque son solo los dos socios, pero la base de datos y la autenticación se diseñan desde ya para soportarlo sin rehacer nada después.
+- **Roles de usuario**: `superadmin` (Tomás y Samuel, acceso total) y `usuario_normal` con `negocios_permitidos` (ej. Santiago Escobar solo VirtualWaiter). Allowlist en `correos_autorizados` + materialización en `usuarios_roles` al iniciar sesión.
 - **Autenticación: Supabase Auth**, sin duda. Es la pieza que maneja el login (correo/contraseña o magic link) y la sesión activa, y le da a cada usuario un ID único. Los roles en sí **no viven dentro de Auth** (Supabase Auth no trae eso de fábrica) — se maneja con una tabla propia (ej. `usuarios_roles`) que conecta ese ID de usuario con su rol, y esa tabla es la que consultan las políticas de RLS para decidir qué puede ver o hacer cada quien.
 - **Supabase encaja bien para esto**: su sistema de autenticación (Auth) y seguridad a nivel de fila (Row Level Security) están hechos exactamente para manejar "quién puede ver/hacer qué" de forma granular — se puede empezar simple (solo ustedes dos) y activar más roles y permisos cuando haya más personas, sin cambiar de tecnología ni de arquitectura.
 - Esto también aplica a **permisos por negocio**: en el futuro, alguien podría tener acceso solo a HYDREX y no a HANGARC, por ejemplo — la estructura modular (sección 11) ya deja esto natural de implementar.
@@ -384,7 +386,7 @@ Para ejecutar el desarrollo sin perder el control del avance general, se trabaja
 
 ## 17. Fases de desarrollo técnico
 
-> ⚠️ **Riesgo conocido y aceptado temporalmente**: desde el final de la Fase 8, la plataforma está en producción (`stgl.tomasgarces.com`) **sin ningún login real** — cualquiera con la URL puede entrar y ver datos financieros, de clientes y documentos de los 4 negocios, sin autenticarse. Se evaluó poner un parche rápido antes de seguir, pero se decidió esperar a la Fase 10 (control de acceso, camino robusto). Mientras tanto, evitar compartir la URL públicamente.
+> Control de acceso (Fase 10): login con Supabase Auth + allowlist `correos_autorizados` + roles/`negocios_permitidos`. Aplicar la migración correspondiente y crear usuarios Auth solo para correos autorizados.
 
 | Fase | Contenido | Módulos del documento |
 |---|---|---|

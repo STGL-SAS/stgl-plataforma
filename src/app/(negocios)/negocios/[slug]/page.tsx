@@ -1,5 +1,5 @@
 import { ResumenNegocio } from '@/modules/negocios/components/ResumenNegocio'
-import { getNegocioPageContext } from '@/modules/negocios/lib/page-data'
+import { getNegocioBySlug } from '@/modules/negocios/lib/queries'
 import { getResumenNegocioData } from '@/modules/negocios/lib/resumen-data'
 import { isValidNegocioSlug } from '@/modules/negocios/lib/slugs'
 import { notFound } from 'next/navigation'
@@ -14,14 +14,14 @@ export default async function NegocioResumenPage({
   const { slug } = await params
   if (!isValidNegocioSlug(slug)) notFound()
 
-  const ctx = await getNegocioPageContext(slug)
-  if (!ctx) notFound()
+  const negocio = await getNegocioBySlug(slug)
+  if (!negocio) notFound()
 
-  const resumen = await getResumenNegocioData(ctx.negocio.id)
+  const resumen = await getResumenNegocioData(negocio.id)
 
   return (
     <ResumenNegocio
-      negocioId={ctx.negocio.id}
+      negocioId={negocio.id}
       baseHref={`/negocios/${slug}`}
       data={resumen}
     />

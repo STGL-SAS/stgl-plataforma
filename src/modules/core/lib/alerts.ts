@@ -1,5 +1,9 @@
 import { unstable_noStore as noStore } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  assertNegocioCodigoAccess,
+  requireSessionAccess,
+} from '@/lib/auth/access'
 import { codigoToSlug } from '@/modules/negocios/lib/slugs'
 import type { AlertaDashboard, AporteResumen, LiveFeedItem, TareasEstadoNegocio } from './dashboard'
 
@@ -156,9 +160,11 @@ function mapAlertas(rows: { tipo: string; cantidad: unknown }[]): AlertaDashboar
 
 export async function getAlertsData(negocioCodigo?: string): Promise<AlertsData> {
   noStore()
+  const access = await requireSessionAccess()
   const supabase = createAdminClient()
 
   if (negocioCodigo) {
+    await assertNegocioCodigoAccess(negocioCodigo)
     const [alertasRes, tareasRes] = await Promise.all([
       supabase.from('v_alertas_por_negocio').select('tipo, cantidad').eq('negocio_codigo', negocioCodigo),
       supabase.from('v_tareas_estado_por_negocio').select('*').eq('negocio_codigo', negocioCodigo),
@@ -180,6 +186,12 @@ export async function getAlertsData(negocioCodigo?: string): Promise<AlertsData>
     const alertCount = alertas.reduce((sum, a) => sum + a.cantidad, 0)
 
     return { alertas, liveFeed, alertCount }
+  }
+
+  if (!access.isSuperadmin) {
+    const codigo = access.negocioCodigos[0]
+    if (!codigo) return { alertas: [], liveFeed: [], alertCount: 0 }
+    return getAlertsData(codigo)
   }
 
   const [alertasRes, tareasRes] = await Promise.all([

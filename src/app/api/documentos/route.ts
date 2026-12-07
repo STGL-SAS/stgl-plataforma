@@ -1,15 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  allowedNegocioIdsOrThrow,
+  assertNegocioAccess,
+  assertNegocioCodigoAccess,
+  getSessionAccess,
+} from '@/lib/auth/access'
 
 export async function GET(req: NextRequest) {
   try {
+    const access = await getSessionAccess()
+    if (!access) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 })
+    }
+
     const { searchParams } = new URL(req.url)
     const negocio = searchParams.get('negocio')
     const categoria = searchParams.get('categoria')
     const q = searchParams.get('q')
     const parent = searchParams.get('parent')
-    const scope = searchParams.get('scope')
+    const scopeParam = searchParams.get('scope')
 
+    const scope = allowedNegocioIdsOrThrow(access)
     const supabase = createAdminClient()
     let query = supabase
       .from('documentos')
@@ -18,12 +30,11 @@ export async function GET(req: NextRequest) {
       .order('nombre')
 
     if (q?.trim()) {
-      // Búsqueda por nombre o categoría (no limitada a la carpeta actual)
       const term = q.trim().replace(/[%_,.()]/g, ' ').trim()
       if (term) {
         query = query.or(`nombre.ilike.%${term}%,categoria.ilike.%${term}%`)
       }
-    } else if (scope === 'all') {
+    } else if (scopeParam === 'all') {
       // Todos los ítems del negocio (p. ej. picker de adjuntos)
     } else if (!parent || parent === 'root') {
       query = query.is('onedrive_parent_id', null)
@@ -40,8 +51,10 @@ export async function GET(req: NextRequest) {
       const isUuid =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
       if (isUuid) {
+        await assertNegocioAccess(value)
         query = query.eq('negocio_id', value)
       } else {
+        await assertNegocioCodigoAccess(value)
         const { data: neg } = await supabase
           .from('negocios')
           .select('id')
@@ -50,6 +63,8 @@ export async function GET(req: NextRequest) {
         if (!neg) return NextResponse.json({ documentos: [] })
         query = query.eq('negocio_id', neg.id)
       }
+    } else if (scope !== 'all') {
+      query = query.in('negocio_id', scope)
     }
 
     const { data, error } = await query
@@ -59,6 +74,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ documentos: data ?? [] })
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Error al listar documentos'
-    return NextResponse.json({ error: msg }, { status: 500 })
+    const status =
+      msg.includes('acceso') || msg.includes('sesión') || msg.includes('negocios asignados')
+        ? 403
+        : 500
+    return NextResponse.json({ error: msg }, { status })
   }
 }

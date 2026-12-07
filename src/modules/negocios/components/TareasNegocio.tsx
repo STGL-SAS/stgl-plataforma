@@ -2,16 +2,18 @@
 
 import { CommandPanel } from '@/components/layout/ModuleShell'
 import { TareasPageClient } from '@/modules/tareas/components/TareasPageClient'
-import type { NegocioOption, SocioOption } from '@/modules/tareas/types'
+import type { NegocioOption, SocioOption, TareaRow } from '@/modules/tareas/types'
 
 export function TareasNegocio({
   negocioId,
   negocios,
   socios,
+  initialTareas,
 }: {
   negocioId: string
   negocios: NegocioOption[]
   socios: SocioOption[]
+  initialTareas?: TareaRow[]
 }) {
   return (
     <CommandPanel>
@@ -26,6 +28,7 @@ export function TareasNegocio({
         socios={socios}
         lockedNegocioId={negocioId}
         defaultSoloAbiertas
+        initialTareas={initialTareas}
       />
     </CommandPanel>
   )
