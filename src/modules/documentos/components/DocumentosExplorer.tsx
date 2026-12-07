@@ -200,6 +200,7 @@ export function DocumentosExplorer({
         carpetas_importadas?: number
         documentos_eliminados?: number
         tareas_actualizadas?: number
+        eliminaciones_por_reconciliacion?: number
         roots?: { id: string; onedrive_root_folder_id: string }[]
       }
       if (!res.ok) throw new Error(json.error || 'Error al sincronizar')

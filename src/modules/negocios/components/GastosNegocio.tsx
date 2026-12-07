@@ -8,13 +8,21 @@ import {
   upsertGastoFijoNegocio,
   upsertGastoOcasional,
 } from '@/modules/hardtech/actions/mutations'
-import { GastosFijosLista } from '@/modules/hardtech/gastos/GastosFijosLista'
+import { GastosFijosLista, type SocioOption } from '@/modules/hardtech/gastos/GastosFijosLista'
 import { GastosOcasionalesLista } from '@/modules/hardtech/gastos/GastosOcasionalesLista'
 import { useGastosFijos } from '../hooks/useGastosFijos'
 import { useGastosOcasionales } from '../hooks/useGastosOcasionales'
 import { useState } from 'react'
 
-export function GastosNegocio({ negocioId }: { negocioId: string }) {
+export function GastosNegocio({
+  negocioId,
+  negocioCodigo,
+  socios = [],
+}: {
+  negocioId: string
+  negocioCodigo: string
+  socios?: SocioOption[]
+}) {
   const [tab, setTab] = useState<'fijos' | 'ocasionales'>('fijos')
   const fijos = useGastosFijos(negocioId)
   const ocasionales = useGastosOcasionales(negocioId)
@@ -22,12 +30,18 @@ export function GastosNegocio({ negocioId }: { negocioId: string }) {
   const loading = tab === 'fijos' ? fijos.loading : ocasionales.loading
   const error = tab === 'fijos' ? fijos.error : ocasionales.error
 
+  // STGL: gastos compartidos — trazabilidad de quién pagó con plata personal.
+  // HANGARC / VW: catálogo informativo (el egreso real va por Contabilidad/Bold).
+  const mostrarPagoPersonal = negocioCodigo === 'STGL' && socios.length > 0
+
   return (
     <CommandPanel>
       <div className="mb-4">
         <h2 className="text-sm font-semibold text-[var(--cmd-text)]">Gastos</h2>
         <p className="mt-0.5 text-xs text-[var(--cmd-text-dim)]">
-          Fijos y ocasionales — solo informativos; no afectan el balance automáticamente.
+          {negocioCodigo === 'STGL'
+            ? 'Fijos y ocasionales de la sociedad. Si alguien paga con plata personal, regístralo aquí para trazabilidad.'
+            : 'Fijos y ocasionales del negocio (catálogo). El egreso bancario real se registra en Contabilidad.'}
         </p>
       </div>
 
@@ -61,8 +75,8 @@ export function GastosNegocio({ negocioId }: { negocioId: string }) {
         <GastosFijosLista
           variant="dark"
           gastos={fijos.gastos}
-          socios={[]}
-          mostrarPagoPersonal={false}
+          socios={socios}
+          mostrarPagoPersonal={mostrarPagoPersonal}
           onSave={async (input) => {
             await upsertGastoFijoNegocio({ ...input, negocio_id: negocioId })
           }}
@@ -75,8 +89,8 @@ export function GastosNegocio({ negocioId }: { negocioId: string }) {
         <GastosOcasionalesLista
           variant="dark"
           gastos={ocasionales.gastos}
-          socios={[]}
-          mostrarPagoPersonal={false}
+          socios={socios}
+          mostrarPagoPersonal={mostrarPagoPersonal}
           onSave={async (input) => {
             await upsertGastoOcasional({ ...input, negocio_id: negocioId })
           }}

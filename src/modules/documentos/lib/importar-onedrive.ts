@@ -12,6 +12,7 @@ async function importSubtree(
   negocioId: string,
   userId: string | null,
   existingIds: Set<string>,
+  seenIds: Set<string>,
   counters: { documentos: number; carpetas: number }
 ) {
   const children = await listChildren(folderId)
@@ -19,6 +20,8 @@ async function importSubtree(
 
   for (const item of children) {
     const esCarpeta = Boolean(item.folder)
+    seenIds.add(item.id)
+
     if (!existingIds.has(item.id)) {
       const { error } = await supabase.from('documentos').insert({
         negocio_id: negocioId,
@@ -49,7 +52,7 @@ async function importSubtree(
     }
 
     if (esCarpeta) {
-      await importSubtree(item.id, negocioId, userId, existingIds, counters)
+      await importSubtree(item.id, negocioId, userId, existingIds, seenIds, counters)
     }
   }
 }
@@ -59,6 +62,8 @@ export type ImportarOneDriveResult = {
   documentos_importados: number
   carpetas_importadas: number
   roots: { id: string; onedrive_root_folder_id: string }[]
+  /** IDs OneDrive vistos en el walk (para reconciliar huérfanos en BD). */
+  seenOnedriveIds: string[]
 }
 
 /** Trae archivos/carpetas nuevos desde OneDrive y mapea carpetas raíz por negocio. */
@@ -99,6 +104,7 @@ export async function importarDesdeOneDrive(userId: string | null): Promise<Impo
   let negocios_mapeados = 0
   const counters = { documentos: 0, carpetas: 0 }
   const mappedRoots = new Map<string, string>()
+  const seenIds = new Set<string>()
 
   const { data: existentes } = await supabase.from('documentos').select('onedrive_item_id')
   const existingIds = new Set((existentes ?? []).map((r) => r.onedrive_item_id as string))
@@ -114,6 +120,7 @@ export async function importarDesdeOneDrive(userId: string | null): Promise<Impo
     if (mapError) throw new Error(mapError.message)
     negocios_mapeados += 1
     mappedRoots.set(negocio.id as string, item.id)
+    seenIds.add(item.id)
 
     if (!existingIds.has(item.id)) {
       const { error: rootInsError } = await supabase.from('documentos').insert({
@@ -135,7 +142,7 @@ export async function importarDesdeOneDrive(userId: string | null): Promise<Impo
       }
     }
 
-    await importSubtree(item.id, negocio.id as string, userId, existingIds, counters)
+    await importSubtree(item.id, negocio.id as string, userId, existingIds, seenIds, counters)
   }
 
   return {
@@ -146,5 +153,34 @@ export async function importarDesdeOneDrive(userId: string | null): Promise<Impo
       id,
       onedrive_root_folder_id,
     })),
+    seenOnedriveIds: [...seenIds],
   }
+}
+
+/**
+ * Encuentra filas en BD de negocios sincronizados cuyo onedrive_item_id
+ * ya no aparece en el walk de OneDrive (borrados fuera de la plataforma).
+ */
+export async function encontrarHuerfanosOneDrive(
+  roots: { id: string; onedrive_root_folder_id: string }[],
+  seenOnedriveIds: Iterable<string>
+): Promise<string[]> {
+  if (roots.length === 0) return []
+
+  const seen = new Set(seenOnedriveIds)
+  const supabase = createAdminClient()
+  const negocioIds = roots.map((r) => r.id)
+
+  const { data, error } = await supabase
+    .from('documentos')
+    .select('onedrive_item_id, negocio_id')
+    .in('negocio_id', negocioIds)
+  if (error) throw new Error(error.message)
+
+  const orphanIds: string[] = []
+  for (const row of data ?? []) {
+    const odId = row.onedrive_item_id as string
+    if (!seen.has(odId)) orphanIds.push(odId)
+  }
+  return orphanIds
 }

@@ -266,7 +266,7 @@ export async function getUtilidadHardtechCalculada(): Promise<number> {
   if (fijosError) throw new Error(fijosError.message)
   if (ocError) throw new Error(ocError.message)
 
-  // Fijos: equivalente mensual (anual/12) + únicos a monto completo; ocasionales: suma total.
+  // Fijos: equivalente mensual (anual/12; mensual/único a monto completo). Misma regla que v_utilidad_hardtech.
   const gastosFijos = (fijos ?? []).reduce((sum, g) => {
     const m = Number(g.monto)
     if (g.periodicidad === 'anual') return sum + m / 12

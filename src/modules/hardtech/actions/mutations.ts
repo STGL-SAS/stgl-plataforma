@@ -109,13 +109,82 @@ export type UpsertVentaInput = {
   comision_terceros_monto?: number | null
 }
 
+const HARDTECH_VENTA_TX_PREFIX = 'hardtech_venta:'
+
+/** Trazabilidad contable: venta cerrada → ingreso en ledger (sin cuenta bancaria propia). */
+async function syncTransaccionVentaHardtech(params: {
+  ventaId: string
+  titulo: string
+  estado: HardtechEstadoVenta
+  valor_venta_final: number | null
+  propina: number | null
+  anticipo_monto: number | null
+  pago_final_fecha: string | null
+}) {
+  const supabase = createAdminClient()
+  const origenRef = `${HARDTECH_VENTA_TX_PREFIX}${params.ventaId}`
+  const negocioId = await getHardtechNegocioId()
+
+  if (params.estado !== 'cerrada') {
+    await supabase
+      .from('transacciones')
+      .delete()
+      .eq('origen', 'manual')
+      .eq('origen_referencia_id', origenRef)
+    return
+  }
+
+  const valorFinal = Number(params.valor_venta_final) || 0
+  const propina = Number(params.propina) || 0
+  const anticipo = Number(params.anticipo_monto) || 0
+  const monto = valorFinal > 0 ? valorFinal + propina : anticipo
+  if (monto <= 0) return
+
+  const fecha =
+    params.pago_final_fecha || new Date().toISOString().slice(0, 10)
+  const nombreInterno = `HARDTECH venta — ${params.titulo}`.slice(0, 200)
+
+  const { data: existing } = await supabase
+    .from('transacciones')
+    .select('id')
+    .eq('origen', 'manual')
+    .eq('origen_referencia_id', origenRef)
+    .maybeSingle()
+
+  const payload = {
+    negocio_id: negocioId,
+    cuenta_id: null,
+    tipo: 'ingreso' as const,
+    categoria: 'ventas',
+    monto,
+    fecha,
+    nombre_original: params.titulo,
+    nombre_interno: nombreInterno,
+    observaciones:
+      'Generada automáticamente al cerrar la venta HARDTECH (sin cuenta bancaria propia).',
+    estado: 'clasificada' as const,
+    origen: 'manual' as const,
+    origen_referencia_id: origenRef,
+    metadata: { hardtech_venta_id: params.ventaId, source: 'hardtech_venta_cerrada' },
+  }
+
+  if (existing?.id) {
+    const { error } = await supabase.from('transacciones').update(payload).eq('id', existing.id)
+    if (error) throw new Error(error.message)
+  } else {
+    const { error } = await supabase.from('transacciones').insert(payload)
+    if (error) throw new Error(error.message)
+  }
+}
+
 export async function upsertVentaHardtech(input: UpsertVentaInput) {
   const supabase = createAdminClient()
+  const estado = input.estado ?? 'pendiente_compra'
   const row = {
     cliente_id: input.cliente_id,
     titulo: input.titulo.trim(),
     descripcion: input.descripcion ?? null,
-    estado: input.estado ?? 'pendiente_compra',
+    estado,
     fecha_cotizacion: input.fecha_cotizacion ?? null,
     documento_cotizacion: input.documento_cotizacion ?? null,
     anticipo_monto: input.anticipo_monto ?? null,
@@ -131,6 +200,7 @@ export async function upsertVentaHardtech(input: UpsertVentaInput) {
     comision_terceros_monto: input.comision_terceros_monto ?? null,
   }
 
+  let ventaId: string
   if (input.id) {
     const { data, error } = await supabase
       .from('hardtech_ventas')
@@ -139,12 +209,24 @@ export async function upsertVentaHardtech(input: UpsertVentaInput) {
       .select('id')
       .single()
     if (error) throw new Error(error.message)
-    return data.id as string
+    ventaId = data.id as string
+  } else {
+    const { data, error } = await supabase.from('hardtech_ventas').insert(row).select('id').single()
+    if (error) throw new Error(error.message)
+    ventaId = data.id as string
   }
 
-  const { data, error } = await supabase.from('hardtech_ventas').insert(row).select('id').single()
-  if (error) throw new Error(error.message)
-  return data.id as string
+  await syncTransaccionVentaHardtech({
+    ventaId,
+    titulo: row.titulo,
+    estado,
+    valor_venta_final: row.valor_venta_final,
+    propina: row.propina,
+    anticipo_monto: row.anticipo_monto,
+    pago_final_fecha: row.pago_final_fecha,
+  })
+
+  return ventaId
 }
 
 export async function deleteVentaHardtech(id: string) {
@@ -162,6 +244,12 @@ export async function deleteVentaHardtech(id: string) {
   if (txIds.length > 0) {
     await supabase.from('transacciones').delete().in('id', txIds)
   }
+
+  await supabase
+    .from('transacciones')
+    .delete()
+    .eq('origen', 'manual')
+    .eq('origen_referencia_id', `${HARDTECH_VENTA_TX_PREFIX}${id}`)
 
   const { error } = await supabase.from('hardtech_ventas').delete().eq('id', id)
   if (error) throw new Error(error.message)

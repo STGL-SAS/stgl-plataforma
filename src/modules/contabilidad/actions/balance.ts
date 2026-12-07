@@ -98,6 +98,27 @@ async function utilidadMesDesdeTransacciones(negocioId: string, now = new Date()
 
 /** Balance por negocio desde transacciones clasificadas (sin lógica especial HARDTECH). */
 export async function getBalancePorNegocio(negocioId: string): Promise<BalanceNegocioDetalle> {
+  const supabase = createAdminClient()
+  const { data: neg } = await supabase
+    .from('negocios')
+    .select('codigo')
+    .eq('id', negocioId)
+    .maybeSingle()
+
+  // HARDTECH: utilidad operativa (no ledger). Las txs de venta cerrada son solo trazabilidad.
+  if (neg?.codigo === 'HARDTECH') {
+    const utilidad = await getUtilidadHardtechCalculada()
+    return {
+      negocio_id: negocioId,
+      ingresos_acumulado: 0,
+      egresos_acumulado: 0,
+      saldo_acumulado: utilidad,
+      ingresos_mes: 0,
+      egresos_mes: 0,
+      saldo_mes: utilidad,
+    }
+  }
+
   const [acum, mes] = await Promise.all([
     utilidadDesdeTransacciones(negocioId),
     utilidadMesDesdeTransacciones(negocioId),
