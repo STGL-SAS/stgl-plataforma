@@ -2,16 +2,19 @@
 
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { deleteMantenimientoHardtech, upsertMantenimientoHardtech } from '../actions/mutations'
+import {
+  deleteMantenimientoHardtech,
+  upsertClienteHardtech,
+  upsertMantenimientoHardtech,
+} from '../actions/mutations'
+import { ClientePicker, type ClienteOption } from '@/components/ui/ClientePicker'
 import { RowActions } from '@/components/ui/RowActions'
 import { calcularGananciaMantenimiento, formatCOP } from '../motor-calculo'
 import type { HardtechMantenimiento } from '../lib/tipos'
 
-interface Cliente { id: string; nombre: string }
-
 interface Props {
   mantenimientos: HardtechMantenimiento[]
-  clientes: Cliente[]
+  clientes: ClienteOption[]
 }
 
 const emptyForm = () => ({
@@ -32,6 +35,7 @@ const emptyForm = () => ({
 
 export function MantenimientosPanel({ mantenimientos, clientes }: Props) {
   const router = useRouter()
+  const [clientesList, setClientesList] = useState<ClienteOption[]>(clientes)
   const [edit, setEdit] = useState(emptyForm())
   const [showForm, setShowForm] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -103,10 +107,18 @@ export function MantenimientosPanel({ mantenimientos, clientes }: Props) {
       {showForm && (
         <form onSubmit={save} className="rounded-lg border bg-white p-6 space-y-4 max-w-2xl">
           <h2 className="font-semibold">{edit.id ? 'Editar' : 'Nuevo'} mantenimiento</h2>
-          <select required className="w-full rounded-md border px-3 py-2 text-sm" value={edit.cliente_id} onChange={(e) => setEdit({ ...edit, cliente_id: e.target.value })}>
-            <option value="">Cliente…</option>
-            {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-          </select>
+          <ClientePicker
+            clientes={clientesList}
+            value={edit.cliente_id}
+            onChange={(cliente_id) => setEdit({ ...edit, cliente_id })}
+            onClientesChange={setClientesList}
+            allowSinCliente={false}
+            selectClassName="w-full rounded-md border px-3 py-2 text-sm bg-white"
+            onCreate={async (nombre) => {
+              const id = await upsertClienteHardtech({ nombre })
+              return { id, nombre }
+            }}
+          />
           <input required placeholder="Título" className="w-full rounded-md border px-3 py-2 text-sm" value={edit.titulo} onChange={(e) => setEdit({ ...edit, titulo: e.target.value })} />
           <textarea placeholder="Descripción" rows={2} className="w-full rounded-md border px-3 py-2 text-sm" value={edit.descripcion} onChange={(e) => setEdit({ ...edit, descripcion: e.target.value })} />
           <input type="date" className="rounded-md border px-3 py-2 text-sm" value={edit.fecha} onChange={(e) => setEdit({ ...edit, fecha: e.target.value })} />

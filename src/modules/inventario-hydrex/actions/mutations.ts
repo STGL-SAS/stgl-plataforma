@@ -463,7 +463,7 @@ export async function upsertGastoFijo(input: Record<string, unknown>) {
   }
 }
 
-export async function upsertCliente(input: Record<string, unknown>) {
+export async function upsertCliente(input: Record<string, unknown>): Promise<string> {
   await assertNegocioCodigoAccess('HYDREX')
   const supabase = createAdminClient()
   const negocioId = await getHydrexNegocioId()
@@ -471,10 +471,11 @@ export async function upsertCliente(input: Record<string, unknown>) {
   if (input.id) {
     const { error } = await supabase.from('clientes').update(row).eq('id', input.id)
     if (error) throwFriendlyDbError(error)
-  } else {
-    const { error } = await supabase.from('clientes').insert(row)
-    if (error) throwFriendlyDbError(error)
+    return String(input.id)
   }
+  const { data, error } = await supabase.from('clientes').insert(row).select('id').single()
+  if (error) throwFriendlyDbError(error)
+  return data.id as string
 }
 
 export interface TransaccionConVentaInput {

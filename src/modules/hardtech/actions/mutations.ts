@@ -14,7 +14,7 @@ export async function upsertClienteHardtech(input: {
   nombre: string
   contacto?: Record<string, unknown>
   notas?: string | null
-}) {
+}): Promise<string> {
   await requireHardtech()
   const supabase = createAdminClient()
   const negocioId = await getHardtechNegocioId()
@@ -27,10 +27,11 @@ export async function upsertClienteHardtech(input: {
   if (input.id) {
     const { error } = await supabase.from('clientes').update(row).eq('id', input.id)
     if (error) throw new Error(error.message)
-  } else {
-    const { error } = await supabase.from('clientes').insert(row)
-    if (error) throw new Error(error.message)
+    return input.id
   }
+  const { data, error } = await supabase.from('clientes').insert(row).select('id').single()
+  if (error) throw new Error(error.message)
+  return data.id as string
 }
 
 export type DeleteClienteHardtechResult =
@@ -97,7 +98,7 @@ export async function deleteClienteHardtech(
 
 export type UpsertVentaInput = {
   id?: string
-  cliente_id: string
+  cliente_id?: string | null
   titulo: string
   descripcion?: string | null
   estado?: HardtechEstadoVenta
@@ -189,7 +190,7 @@ export async function upsertVentaHardtech(input: UpsertVentaInput) {
   const supabase = createAdminClient()
   const estado = input.estado ?? 'pendiente_compra'
   const row = {
-    cliente_id: input.cliente_id,
+    cliente_id: input.cliente_id?.trim() || null,
     titulo: input.titulo.trim(),
     descripcion: input.descripcion ?? null,
     estado,

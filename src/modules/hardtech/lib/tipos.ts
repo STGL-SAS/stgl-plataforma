@@ -64,7 +64,7 @@ export interface SaldoSocioResultado {
 
 export interface HardtechVenta {
   id: string
-  cliente_id: string
+  cliente_id: string | null
   titulo: string
   descripcion: string | null
   estado: HardtechEstadoVenta

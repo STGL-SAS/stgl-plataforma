@@ -121,7 +121,7 @@ export function VentasList({ ventas }: Props) {
                       {v.titulo}
                     </Link>
                   </td>
-                  <td className="px-4 py-3">{v.clientes?.nombre ?? '—'}</td>
+                  <td className="px-4 py-3">{v.clientes?.nombre ?? 'NN'}</td>
                   <td className="px-4 py-3">{labelEstado(v.estado)}</td>
                   <td className="px-4 py-3 text-zinc-600 max-w-xs truncate">{compraTxt}</td>
                   <td className="px-4 py-3 text-right font-medium">{formatCOP(calc.gananciaNeta)}</td>

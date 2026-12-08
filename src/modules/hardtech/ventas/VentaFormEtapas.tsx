@@ -8,9 +8,11 @@ import {
   deleteCompraHardtech,
   deleteGastoExtraHardtech,
   deleteVentaHardtech,
+  upsertClienteHardtech,
   upsertVentaHardtech,
 } from '../actions/mutations'
 import { GananciaVentaResumen } from '../components/GananciaVentaResumen'
+import { ClientePicker, type ClienteOption } from '@/components/ui/ClientePicker'
 import { DeleteIconButton } from '@/components/ui/IconAction'
 import type {
   HardtechCompra,
@@ -22,14 +24,13 @@ import type {
 } from '../lib/tipos'
 import { ESTADOS_VENTA, TIPOS_GASTO_EXTRA } from '../lib/tipos'
 
-interface Cliente { id: string; nombre: string }
 interface CompraAgrupable { id: string; lugar_compra: string; hardtech_ventas: { titulo: string } | null }
 
 interface Props {
   venta?: HardtechVenta
   compras: HardtechCompra[]
   gastos: HardtechGastoExtra[]
-  clientes: Cliente[]
+  clientes: ClienteOption[]
   comprasAgrupables: CompraAgrupable[]
 }
 
@@ -46,6 +47,7 @@ export function VentaFormEtapas({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const [clientesList, setClientesList] = useState<ClienteOption[]>(clientes)
   const [form, setForm] = useState({
     cliente_id: venta?.cliente_id ?? '',
     titulo: venta?.titulo ?? '',
@@ -88,7 +90,7 @@ export function VentaFormEtapas({
   })
 
   const ventaId = venta?.id
-  const etapa1Ok = Boolean(form.cliente_id && form.titulo.trim())
+  const etapa1Ok = Boolean(form.titulo.trim())
 
   async function eliminarVenta() {
     if (!ventaId || !venta) return
@@ -118,7 +120,7 @@ export function VentaFormEtapas({
     try {
       const id = await upsertVentaHardtech({
         id: ventaId,
-        cliente_id: f.cliente_id,
+        cliente_id: f.cliente_id || null,
         titulo: f.titulo,
         descripcion: f.descripcion || null,
         estado: f.estado,
@@ -236,20 +238,19 @@ export function VentaFormEtapas({
       <section className="rounded-lg border border-zinc-200 bg-white p-6 space-y-4">
         <h2 className="font-semibold">1. Cotización</h2>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-            <span className="font-medium">Cliente</span>
-            <select
-              required
-              className="rounded-md border border-zinc-300 px-3 py-2"
+          <div className="sm:col-span-2">
+            <ClientePicker
+              clientes={clientesList}
               value={form.cliente_id}
-              onChange={(e) => setForm({ ...form, cliente_id: e.target.value })}
-            >
-              <option value="">Seleccionar…</option>
-              {clientes.map((c) => (
-                <option key={c.id} value={c.id}>{c.nombre}</option>
-              ))}
-            </select>
-          </label>
+              onChange={(cliente_id) => setForm({ ...form, cliente_id })}
+              onClientesChange={setClientesList}
+              selectClassName="rounded-md border border-zinc-300 px-3 py-2 bg-white"
+              onCreate={async (nombre) => {
+                const id = await upsertClienteHardtech({ nombre })
+                return { id, nombre }
+              }}
+            />
+          </div>
           <label className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span className="font-medium">Título</span>
             <input

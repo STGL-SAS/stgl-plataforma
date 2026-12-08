@@ -1,6 +1,8 @@
 'use client'
 
 import { useCallback, useState } from 'react'
+import { ClientePicker, type ClienteOption } from '@/components/ui/ClientePicker'
+import { upsertCliente } from '../actions/mutations'
 import { calcularVenta } from '../lib/motor-calculo'
 import type { ComponenteCosto, HydrexProducto, HydrexProductoRecetaLinea, PrecioRow } from '../lib/tipos'
 import { CalculadoraVenta, useCalculadoraResultado, type CalculadoraState } from './CalculadoraVenta'
@@ -26,7 +28,7 @@ interface Props {
   stockMap?: Record<string, number>
   componentes: ComponenteCosto[]
   envioTarifas: { id: string; nombre: string; valor_referencia: number }[]
-  clientes: { id: string; nombre: string }[]
+  clientes: ClienteOption[]
   onVentaChange: (payload: VentaHydrexPayload | null) => void
 }
 
@@ -41,6 +43,7 @@ export function VentaHydrexFormExtension({
   onVentaChange,
 }: Props) {
   const [clienteId, setClienteId] = useState('')
+  const [clientesList, setClientesList] = useState<ClienteOption[]>(clientes)
   const [calcState, setCalcState] = useState<CalculadoraState | null>(null)
 
   const resultado = useCalculadoraResultado(
@@ -61,7 +64,7 @@ export function VentaHydrexFormExtension({
   )
 
   const notifyParent = useCallback(
-    (state: CalculadoraState) => {
+    (state: CalculadoraState, clienteOverride?: string) => {
       setCalcState(state)
       const producto = productos.find((p) => p.id === state.productoId)
       if (!producto || !state.productoId || state.costoFifoIncompleto || state.costoProductoTotal == null) {
@@ -82,9 +85,10 @@ export function VentaHydrexFormExtension({
         valorEnvio: state.valorEnvio,
         unidadesEquivalentes: producto.unidades_equivalentes ?? 1,
       })
+      const cliente = clienteOverride !== undefined ? clienteOverride : clienteId
       onVentaChange({
         producto_id: state.productoId,
-        cliente_id: clienteId || undefined,
+        cliente_id: cliente || undefined,
         canal: state.canal,
         cantidad: state.cantidad,
         precio_venta_unitario: state.precioUnitario,
@@ -107,22 +111,22 @@ export function VentaHydrexFormExtension({
     <div className="mt-6 space-y-4 rounded-lg border border-blue-200 bg-blue-50/40 p-4">
       <h3 className="font-medium text-blue-900">Detalle de venta HYDREX</h3>
 
-      <label className="flex flex-col gap-1 text-sm max-w-xs">
-        <span className="font-medium">Cliente (opcional)</span>
-        <select
-          className="rounded-md border border-zinc-300 px-3 py-2 bg-white"
-          value={clienteId}
-          onChange={(e) => {
-            setClienteId(e.target.value)
-            if (calcState) notifyParent(calcState)
-          }}
-        >
-          <option value="">Sin cliente</option>
-          {clientes.map((c) => (
-            <option key={c.id} value={c.id}>{c.nombre}</option>
-          ))}
-        </select>
-      </label>
+      <ClientePicker
+        className="flex max-w-sm flex-col gap-1 text-sm"
+        selectClassName="rounded-md border border-zinc-300 px-3 py-2 bg-white"
+        clientes={clientesList}
+        value={clienteId}
+        onChange={(id) => {
+          setClienteId(id)
+          if (calcState) notifyParent(calcState, id)
+        }}
+        onClientesChange={setClientesList}
+        sinClienteLabel="NN / Sin cliente"
+        onCreate={async (nombre) => {
+          const id = await upsertCliente({ nombre })
+          return { id, nombre }
+        }}
+      />
 
       <CalculadoraVenta
         productos={productos}

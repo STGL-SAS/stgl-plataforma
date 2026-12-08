@@ -42,7 +42,7 @@ export async function upsertClienteNegocio(input: {
   nombre: string
   contacto?: Record<string, unknown>
   notas?: string | null
-}) {
+}): Promise<string> {
   await assertNegocioAccess(input.negocio_id)
   const supabase = createAdminClient()
   const row = {
@@ -63,10 +63,11 @@ export async function upsertClienteNegocio(input: {
 
     const { error } = await supabase.from('clientes').update(row).eq('id', input.id)
     if (error) throw new Error(error.message)
-  } else {
-    const { error } = await supabase.from('clientes').insert(row)
-    if (error) throw new Error(error.message)
+    return input.id
   }
+  const { data, error } = await supabase.from('clientes').insert(row).select('id').single()
+  if (error) throw new Error(error.message)
+  return data.id as string
 }
 
 export async function deleteClienteNegocio(id: string) {
